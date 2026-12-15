@@ -50,14 +50,14 @@ jobs:
           # Do not force-disable SDK packages here: package-level dependencies
           # are resolved by the OpenWrt build system during the target build.
           make defconfig
-          # lucihttp's ucode binding includes ucode/module.h. Its runtime
-          # dependency alone does not stage the ucode development headers;
-          # declare the build dependency so OpenWrt runs ucode Build/InstallDev.
-          # The SDK has no Lua development headers, so disable only the
-          # unused legacy Lua binding while retaining the required ucode one.
+          # ucode is part of the OpenWrt core SDK, not a package feed here.
+          # Build it explicitly so its Build/InstallDev stages module.h before
+          # lucihttp compiles its required ucode binding.
+          make package/utils/ucode/compile V=s
+          test -f staging_dir/target-x86_64_musl/usr/include/ucode/module.h
+          # The SDK has no Lua development headers; disable only the unused
+          # legacy Lua binding while retaining the required ucode binding.
           sed -i 's/-DBUILD_LUA=$(if $(CONFIG_PACKAGE_liblucihttp-lua),ON,OFF)/-DBUILD_LUA=OFF/' feeds/luci/contrib/package/lucihttp/Makefile
-          sed -i '/^PKG_RELEASE:=1$/a PKG_BUILD_DEPENDS:=ucode' feeds/luci/contrib/package/lucihttp/Makefile
-          grep -q '^PKG_BUILD_DEPENDS:=ucode$' feeds/luci/contrib/package/lucihttp/Makefile
 
       - name: Compile LuCI package
         run: |
