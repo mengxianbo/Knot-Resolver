@@ -1,0 +1,6 @@
+#!/bin/sh
+
+# Enable only the dedicated loopback resolver instance.
+# It does not alter dnsmasq, DHCP, firewall rules, or system port 53.
+[ -x /etc/init.d/knot-resolver ] && /etc/init.d/knot-resolver enable
+exit 0
