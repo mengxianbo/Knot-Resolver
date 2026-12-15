@@ -86,3 +86,31 @@ Chinese standalone menu and pages:
 - Validate package metadata, shell/Lua syntax, LuCI ACL/menu registration, service lifecycle, and generated package artifacts.
 - Runtime acceptance must verify UDP and TCP queries separately, actual DoH TLS validation, full iterative recursion through each proxy path, SOCKS5 UDP ASSOCIATE, fail-closed behavior, no WAN leak, and real telemetry/answer fidelity.
 - Do not claim runtime acceptance from a successful compile alone.
+
+## DNS split-horizon policy and leak prevention (mandatory)
+
+Domain classification is a security boundary, not merely a routing preference:
+
+- Domains classified as domestic may use only the configured domestic encrypted DoH endpoints (AliDNS preferred, DNSPod fallback). They must never be sent to PassWall/OpenRung foreign-recursion paths.
+- Domains classified as foreign may use only the independently validated PassWall/OpenRung iterative-recursion paths. They must never be sent to domestic DoH.
+- No classified query may silently fall back to the other class, system resolver, WAN plaintext DNS, or an unmarked default route.
+- Classification must use maintained domain rules with deterministic precedence for exact domains, suffixes, and explicit exceptions. Conflicting or malformed rule entries must be detected and reported.
+- Queries that cannot be classified safely must follow an explicit configurable unknown-domain policy. The safe default is fail-closed (serve a valid cache entry if available; otherwise block and report the classification reason), not an implicit plaintext or cross-class fallback.
+- Enforce egress restrictions below the resolver policy layer as well (firewall/routing marks or equivalent isolation), so a policy bug cannot leak DNS packets through WAN or the wrong path.
+- Log the selected domain class, matched rule/source, permitted egress, actual egress, and block reason for each query where applicable. LuCI must expose leak-prevention status and blocked-attempt counters from live backend data.
+- Domestic DoH direct egress and foreign proxy recursion must remain isolated. Bootstrap DNS remains the narrowly scoped encrypted control-plane exception described above.
+
+## Automatic domain-rule maintenance
+
+Domestic/foreign classification rules must update automatically and safely:
+
+- Support configurable trusted rule sources, periodic scheduled checks, an update check at service startup, and a manual “立即更新” action in LuCI.
+- Track source URL/name, upstream version or release identifier when available, content hash, fetch time, successful activation time, rule counts, and update result.
+- Download into a staging area; validate source identity/format, integrity (cryptographic signature where the source provides one, otherwise a pinned/verified HTTPS source plus content hash), syntax, domain normalization, and rule-count sanity before activation.
+- Activate a complete validated ruleset atomically. Never expose a partially downloaded or partially parsed ruleset to live queries.
+- On network failure, invalid content, signature/hash mismatch, parse error, or suspicious empty/truncated data, retain the last-known-good ruleset and report the failure. Never replace working rules with an empty set.
+- Reload policy without restarting the DNS listener or interrupting active queries. Verify the active generation after reload and roll back to the last-known-good generation if activation fails.
+- Keep the last-known-good ruleset across reboot. Bound download size, parsing memory, update frequency, and retained historical generations.
+- LuCI must show current active rule generation, source, rule counts, last check/update time, next scheduled check, update progress/result, last error, and whether the running policy matches the validated generation. All status must come from the real backend; no simulated success state.
+- Rule-source defaults and update intervals must be documented and configurable. Do not silently introduce an unreviewed third-party rule source or transmit user query logs to rule providers.
+
