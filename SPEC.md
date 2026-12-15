@@ -154,19 +154,19 @@ The PassWall recursive-DNS path must automatically follow the node currently sel
 - LuCI must show the currently selected PassWall node identity (non-secret label/ID only), detected switch time, synchronization state, active egress binding, separate UDP/TCP probe results, and any blocked reason. Never expose node credentials or secrets.
 - Acceptance tests must switch between at least two distinct PassWall nodes while generating continuous DNS queries, and verify that subsequent PassWall recursion uses the newly selected node, no stale route remains, no WAN plaintext fallback occurs, and OpenRung remains isolated.
 
-## Optional user-defined local SOCKS5 recursive-DNS path
+## Optional manually configured LAN SOCKS5 standby recursive-DNS path
 
-Provide an optional, disabled-by-default third recursive-DNS path for a user-managed local SOCKS5 proxy. This is separate from the fixed OpenRung SOCKS5 path and the automatically selected PassWall path.
+Provide an optional, disabled-by-default **standby** recursive-DNS path through a user-configured SOCKS5 proxy on the local network. This is a backup path, not a replacement for or automatic third participant in the normal PassWall/OpenRung race.
 
-- Add a Chinese LuCI settings section to enable/disable this path and manually configure its local SOCKS5 host/address, port, and optional username/password. Default to loopback-only binding targets and never expose credentials in status, logs, exports, or query telemetry.
-- The user-defined SOCKS5 path performs full iterative recursion from root hints through TLD and authoritative servers. It must not forward queries to a public recursive DNS server.
-- When enabled and validated, this path may participate as an additional independent candidate in the foreign-domain recursive race. The first valid complete recursive answer wins; invalid, malformed, SERVFAIL, timeout, and transport-error responses never win. The existing PassWall and OpenRung paths remain independently configured and isolated.
+- Add a Chinese LuCI settings section to enable/disable the standby path and manually configure the LAN SOCKS5 proxy address, port, and optional username/password. Support a LAN-reachable private address as well as loopback. Do not hard-code the OpenRung endpoint; this is a separate user-managed proxy.
+- Normal operation remains the existing independent PassWall/OpenRung recursive race. The manually configured SOCKS5 standby path stays idle and does not receive routine recursive queries while either primary path is healthy.
+- Activate the standby path only when both primary recursive paths are unavailable or fail the current query, and only if the standby path has passed its own current health checks. When a primary path recovers, return to the normal PassWall/OpenRung policy without disrupting in-flight queries.
+- The standby path must perform full iterative recursion from root hints through TLD and authoritative servers. It must not forward queries to a public recursive DNS server.
 - Probe TCP and UDP independently. TCP is eligible only after a real end-to-end recursive TCP probe succeeds. UDP is eligible only after SOCKS5 UDP ASSOCIATE and a real end-to-end recursive UDP probe both succeed. A TCP-only SOCKS5 proxy must be reported as TCP-only and must never be treated as UDP-capable.
-- Do not silently fall back to direct WAN, domestic DoH, system DNS, or another path when this optional path fails. Other independently validated recursive paths may continue to participate in the race under the existing policy.
-- Validate the SOCKS5 handshake, authentication result, UDP relay address/reachability, DNS response validity, and route isolation before opening the path. Prevent loops between this proxy, PassWall, OpenRung, and the resolver bootstrap channel.
-- Changes to the SOCKS5 endpoint or credentials must immediately close this path's egress gate, securely replace configuration, re-probe, and reopen only validated transports. Invalid settings leave the path disabled and preserve the last known safe configuration where possible.
-- Store credentials with restrictive permissions in the system configuration; redact them from UCI status output and all UI/API responses. Never place secrets in command-line arguments or logs.
-- LuCI must display enabled state, configured endpoint (credentials masked), authentication mode (without secret), TCP/UDP readiness, UDP ASSOCIATE result, probe latency, last validation time, current participation/winner statistics, and exact failure reason using live backend data.
-- Provide a “测试连接” action and an explicit save/apply action. A successful TCP connection alone must not be reported as successful recursive DNS capability.
-- Acceptance tests must cover unauthenticated and authenticated SOCKS5, invalid credentials, unreachable proxy, TCP-only proxy, UDP ASSOCIATE failure, successful UDP recursion, node/path isolation, and fail-closed behavior.
-
+- Validate SOCKS5 handshake, authentication result, UDP relay address/reachability, DNS response validity, and route isolation before opening the standby path. Prevent loops between this proxy, PassWall, OpenRung, and the resolver bootstrap channel.
+- If the standby proxy is unavailable or invalid, keep it blocked and report the reason. Never fall back to direct WAN, domestic DoH, system DNS, or an unmarked default route. Existing valid cache entries may still be served.
+- Changes to the SOCKS5 endpoint or credentials must immediately close the standby egress gate, securely replace configuration, re-probe, and reopen only validated transports.
+- Store credentials with restrictive permissions in system configuration; redact them from status output, logs, exports, and all UI/API responses. Never place secrets in command-line arguments or logs.
+- LuCI must display enabled state, configured LAN endpoint, masked authentication state, TCP/UDP readiness, UDP ASSOCIATE result, probe latency, last validation time, whether standby mode is active, activation reason, and exact failure reason using live backend data.
+- Provide “测试连接” and explicit save/apply actions. A successful SOCKS5 TCP handshake alone must not be reported as successful recursive DNS capability.
+- Acceptance tests must verify that the standby path remains unused while either primary path is healthy, activates only after both primary paths fail, performs genuine iterative recursion over each validated transport, and yields back to the primary policy after recovery.
