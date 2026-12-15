@@ -50,13 +50,10 @@ jobs:
           # Do not force-disable SDK packages here: package-level dependencies
           # are resolved by the OpenWrt build system during the target build.
           make defconfig
-
-      - name: Build Lua development dependency
-        run: |
-          cd sdk
-          # lucihttp's Lua binding includes lua.h; build liblua first so
-          # OpenWrt's Build/InstallDev stages Lua headers for dependent packages.
-          make package/utils/lua/compile V=s
+          # OpenWrt 24.10 LuCI uses the ucode binding. The legacy Lua
+          # binding is not needed by this package and its headers are not
+          # shipped in the SDK staging tree.
+          ./scripts/config --disable PACKAGE_liblucihttp-lua
 
       - name: Compile LuCI package
         run: |
