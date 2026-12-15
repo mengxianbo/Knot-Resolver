@@ -154,3 +154,19 @@ The PassWall recursive-DNS path must automatically follow the node currently sel
 - LuCI must show the currently selected PassWall node identity (non-secret label/ID only), detected switch time, synchronization state, active egress binding, separate UDP/TCP probe results, and any blocked reason. Never expose node credentials or secrets.
 - Acceptance tests must switch between at least two distinct PassWall nodes while generating continuous DNS queries, and verify that subsequent PassWall recursion uses the newly selected node, no stale route remains, no WAN plaintext fallback occurs, and OpenRung remains isolated.
 
+## Optional user-defined local SOCKS5 recursive-DNS path
+
+Provide an optional, disabled-by-default third recursive-DNS path for a user-managed local SOCKS5 proxy. This is separate from the fixed OpenRung SOCKS5 path and the automatically selected PassWall path.
+
+- Add a Chinese LuCI settings section to enable/disable this path and manually configure its local SOCKS5 host/address, port, and optional username/password. Default to loopback-only binding targets and never expose credentials in status, logs, exports, or query telemetry.
+- The user-defined SOCKS5 path performs full iterative recursion from root hints through TLD and authoritative servers. It must not forward queries to a public recursive DNS server.
+- When enabled and validated, this path may participate as an additional independent candidate in the foreign-domain recursive race. The first valid complete recursive answer wins; invalid, malformed, SERVFAIL, timeout, and transport-error responses never win. The existing PassWall and OpenRung paths remain independently configured and isolated.
+- Probe TCP and UDP independently. TCP is eligible only after a real end-to-end recursive TCP probe succeeds. UDP is eligible only after SOCKS5 UDP ASSOCIATE and a real end-to-end recursive UDP probe both succeed. A TCP-only SOCKS5 proxy must be reported as TCP-only and must never be treated as UDP-capable.
+- Do not silently fall back to direct WAN, domestic DoH, system DNS, or another path when this optional path fails. Other independently validated recursive paths may continue to participate in the race under the existing policy.
+- Validate the SOCKS5 handshake, authentication result, UDP relay address/reachability, DNS response validity, and route isolation before opening the path. Prevent loops between this proxy, PassWall, OpenRung, and the resolver bootstrap channel.
+- Changes to the SOCKS5 endpoint or credentials must immediately close this path's egress gate, securely replace configuration, re-probe, and reopen only validated transports. Invalid settings leave the path disabled and preserve the last known safe configuration where possible.
+- Store credentials with restrictive permissions in the system configuration; redact them from UCI status output and all UI/API responses. Never place secrets in command-line arguments or logs.
+- LuCI must display enabled state, configured endpoint (credentials masked), authentication mode (without secret), TCP/UDP readiness, UDP ASSOCIATE result, probe latency, last validation time, current participation/winner statistics, and exact failure reason using live backend data.
+- Provide a “测试连接” action and an explicit save/apply action. A successful TCP connection alone must not be reported as successful recursive DNS capability.
+- Acceptance tests must cover unauthenticated and authenticated SOCKS5, invalid credentials, unreachable proxy, TCP-only proxy, UDP ASSOCIATE failure, successful UDP recursion, node/path isolation, and fail-closed behavior.
+
