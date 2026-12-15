@@ -48,12 +48,6 @@ jobs:
           cp -a "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/." package/luci-app-knot-resolver/
           make defconfig
 
-      - name: Build Lua development dependency
-        run: |
-          cd sdk
-          # lucihttp's Lua binding needs liblua's headers in the target staging directory.
-          make package/utils/lua/compile V=s
-
       - name: Compile LuCI package
         run: |
           cd sdk
