@@ -126,3 +126,16 @@ The Chinese LuCI interface must provide an explicit cache-management page and a 
 - Cache clearing must not restart Knot Resolver, change DNS routing policies, erase domain rules, clear query-history records, or modify bootstrap cache unless the user explicitly selects a separately labeled bootstrap-cache action.
 - Protect against accidental repeated clicks and concurrent cache operations. Keep cache statistics truthful during and after the flush.
 
+## PassWall DNS integration and single local DNS entry point
+
+PassWall must use the Knot Resolver listener as its DNS server:
+
+- Configure PassWall's DNS server/upstream target to **127.0.0.1:5703** for both domestic and foreign domain handling. All ordinary DNS queries generated or forwarded by PassWall must enter the same local Knot Resolver policy engine; PassWall must not independently send domestic or foreign client DNS to its own public upstreams.
+- Knot Resolver remains the sole policy decision point: domestic domains use only the configured domestic DoH policy; foreign domains use only the validated PassWall/OpenRung iterative-recursion race. PassWall DNS configuration must not override, bypass, or duplicate these decisions.
+- Do not modify unrelated PassWall node definitions or the user's selected node. Apply only the supported PassWall DNS/upstream integration setting, and preserve a backup plus a clear restore path.
+- Prevent resolver recursion loops: the narrowly scoped bootstrap/control-plane lookups needed to resolve PassWall node endpoints and establish PassWall itself must use the independent encrypted bootstrap mechanism. They must not be sent back through PassWall's own DNS forwarding path or wait on the PassWall proxy that is being initialized.
+- Verify the effective PassWall runtime configuration after applying the setting. Test domestic and foreign queries through PassWall and confirm that both arrive at 127.0.0.1:5703 and follow the correct class policy.
+- Enforce the DNS egress firewall/routing gates so PassWall cannot silently fall back to a public resolver, WAN plaintext DNS, or another system DNS service if 127.0.0.1:5703 is unavailable. Fail closed and expose the exact failure in LuCI.
+- Do not overwrite dnsmasq, DHCP, system port 53, or other DNS clients' settings as part of this integration. The only PassWall change is its DNS target, with user-visible status and rollback.
+- LuCI must display the configured PassWall DNS target, the effective runtime target, last verification time, verification result, and any detected bypass/leak attempt using live backend data.
+
