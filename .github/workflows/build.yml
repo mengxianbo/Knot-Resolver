@@ -50,14 +50,57 @@ jobs:
           # Do not force-disable SDK packages here: package-level dependencies
           # are resolved by the OpenWrt build system during the target build.
           make defconfig
-          # ucode is part of the OpenWrt core SDK, not a package feed here.
-          # Build it explicitly so its Build/InstallDev stages module.h before
-          # lucihttp compiles its required ucode binding.
-          make package/utils/ucode/compile V=s
-          test -f staging_dir/target-x86_64_musl/usr/include/ucode/module.h
-          # The SDK has no Lua development headers; disable only the unused
-          # legacy Lua binding while retaining the required ucode binding.
+          # This LuCI app uses the standard Lua LuCI runtime. The optional
+          # lucihttp language bindings are not needed to build this app.
+          # Disable both optional bindings: the SDK does not provide the
+          # ucode development headers required by lucihttp's ucode module.
+          sed -i '/^CONFIG_PACKAGE_liblucihttp-ucode=/d; /^# CONFIG_PACKAGE_liblucihttp-ucode is not set$/d; /^CONFIG_PACKAGE_liblucihttp-lua=/d; /^# CONFIG_PACKAGE_liblucihttp-lua is not set$/d' .config
+          printf '%s\\n' '# CONFIG_PACKAGE_liblucihttp-ucode is not set' '# CONFIG_PACKAGE_liblucihttp-lua is not set' >> .config
+          make defconfig
+          grep -q '^# CONFIG_PACKAGE_liblucihttp-ucode is not set
+      - name: Compile LuCI package
+        run: |
+          cd sdk
+          make package/luci-app-knot-resolver/compile V=s
+
+      - name: Collect IPK
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          find sdk/bin/packages -type f -name 'luci-app-knot-resolver*.ipk' -exec cp -v {} "$GITHUB_WORKSPACE/dist/" \;
+          test -n "$(find "$GITHUB_WORKSPACE/dist" -name '*.ipk' -print -quit)"
+
+      - name: Upload IPK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: luci-app-knot-resolver-openwrt-24.10.8-x86_64
+          path: dist/*.ipk
+          if-no-files-found: error
+          retention-days: 30
+ .config
+          grep -q '^# CONFIG_PACKAGE_liblucihttp-lua is not set
+      - name: Compile LuCI package
+        run: |
+          cd sdk
+          make package/luci-app-knot-resolver/compile V=s
+
+      - name: Collect IPK
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          find sdk/bin/packages -type f -name 'luci-app-knot-resolver*.ipk' -exec cp -v {} "$GITHUB_WORKSPACE/dist/" \;
+          test -n "$(find "$GITHUB_WORKSPACE/dist" -name '*.ipk' -print -quit)"
+
+      - name: Upload IPK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: luci-app-knot-resolver-openwrt-24.10.8-x86_64
+          path: dist/*.ipk
+          if-no-files-found: error
+          retention-days: 30
+ .config
+          # Keep the upstream package's optional bindings disabled even if
+          # feed defaults change; the base liblucihttp remains enabled.
           sed -i 's/-DBUILD_LUA=$(if $(CONFIG_PACKAGE_liblucihttp-lua),ON,OFF)/-DBUILD_LUA=OFF/' feeds/luci/contrib/package/lucihttp/Makefile
+          sed -i 's/-DBUILD_UCODE=$(if $(CONFIG_PACKAGE_liblucihttp-ucode),ON,OFF)/-DBUILD_UCODE=OFF/' feeds/luci/contrib/package/lucihttp/Makefile
 
       - name: Compile LuCI package
         run: |
