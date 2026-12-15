@@ -18,27 +18,28 @@
    - https://223.5.5.5/dns-query (bootstrap/IP endpoint; TLS hostname verification must remain enabled)
    Do not fall back to plaintext DNS if all configured DoH endpoints fail.
 3. Foreign domains use full iterative recursion from root hints through TLD and authoritative servers. Do not forward foreign queries to public recursive DNS.
-4. Foreign recursion is attempted independently through PassWall and OpenRung:
+4. Foreign recursion uses PassWall as the primary path and one user-configurable LAN SOCKS5 proxy as the optional standby path:
    - PassWall follows the currently selected PassWall node.
-   - OpenRung uses SOCKS5 at 127.0.0.1:44025.
-   - Each path must complete an independent recursive resolution. The first valid DNS answer wins.
+   - The standby SOCKS5 endpoint is entered and can be changed manually in LuCI; there is no fixed the configured SOCKS5 standby proxy SOCKS5 endpoint and no hard-coded 127.0.0.1:44025 dependency.
+   - The standby SOCKS5 path is used only when the PassWall recursive path is unavailable or fails, after its own health checks pass. It is not a routine second race participant.
+   - Each active path must complete genuine full iterative recursion.
    - SERVFAIL, malformed responses, timeouts, and transport errors are not winning answers.
    - UDP and TCP capability is measured separately for each path. A path may participate only over a transport that is actually working end-to-end.
    - SOCKS5 UDP is supported only after UDP ASSOCIATE and real recursive UDP traffic are verified. TCP-only SOCKS5 must never be reported as UDP-capable.
-5. Fail closed: if both proxy recursion paths fail, block foreign recursive egress. Never leak foreign recursion directly to WAN. Valid cache entries may still be served.
+5. Fail closed: if PassWall and the configured standby SOCKS5 path both fail, block foreign recursive egress. Never leak foreign recursion directly to WAN. Valid cache entries may still be served.
 6. During proxy/node changes, block recursive egress first, verify the new egress, then reopen it. Keep the two paths isolated to prevent routing loops.
 7. Do not modify dnsmasq, DHCP, system port 53, existing PassWall node configuration, or unrelated firewall behavior. The resolver owns only 127.0.0.1:5703.
 
 ## Startup dependency and bootstrap DNS (critical)
 
-DNS is a prerequisite for proxy-node startup. The service must not wait for PassWall/OpenRung to become available before bringing up its own DNS bootstrap path; doing so creates a circular dependency in which proxy nodes need DNS but the DNS resolver waits for those same proxies.
+DNS is a prerequisite for proxy-node startup. The service must not wait for PassWall/configured SOCKS5 standby path to become available before bringing up its own DNS bootstrap path; doing so creates a circular dependency in which proxy nodes need DNS but the DNS resolver waits for those same proxies.
 
 Required staged startup state machine:
 
 1. **BASE_DNS**: start the local Knot Resolver listener on 127.0.0.1:5703 (UDP and TCP). Confirm the process is healthy and both transports answer a local readiness probe. This listener is independent of dnsmasq and system port 53.
-2. **BOOTSTRAP**: resolve only the configured proxy-node endpoint hostnames and the configured DoH endpoint hostnames through a dedicated bootstrap resolver path. Bootstrap must not depend on PassWall or OpenRung. Use an explicitly configured bootstrap DoH endpoint addressed through a pinned/bootstrap IP while preserving TLS SNI, certificate-chain validation, and hostname verification. Cache successful bootstrap answers with bounded TTL handling. Never silently use WAN plaintext DNS as a fallback.
-3. **PROXY_START**: allow PassWall and OpenRung to start after their endpoint hostnames have usable bootstrap addresses. Do not rewrite their node configuration. Track node changes and invalidate only the affected bootstrap/egress validation state.
-4. **PATH_PROBE**: independently verify PassWall and OpenRung egress, TCP recursive reachability, and SOCKS5 UDP ASSOCIATE plus real UDP recursive reachability. Record each transport separately; a failed UDP probe must not disable a verified TCP path, and vice versa.
+2. **BOOTSTRAP**: resolve only the configured proxy-node endpoint hostnames and the configured DoH endpoint hostnames through a dedicated bootstrap resolver path. Bootstrap must not depend on PassWall or the configured SOCKS5 standby proxy. Use an explicitly configured bootstrap DoH endpoint addressed through a pinned/bootstrap IP while preserving TLS SNI, certificate-chain validation, and hostname verification. Cache successful bootstrap answers with bounded TTL handling. Never silently use WAN plaintext DNS as a fallback.
+3. **PROXY_START**: allow PassWall and the configured SOCKS5 standby proxy to start after their endpoint hostnames have usable bootstrap addresses. Do not rewrite their node configuration. Track node changes and invalidate only the affected bootstrap/egress validation state.
+4. **PATH_PROBE**: independently verify PassWall and the configured SOCKS5 standby proxy egress, TCP recursive reachability, and SOCKS5 UDP ASSOCIATE plus real UDP recursive reachability. Record each transport separately; a failed UDP probe must not disable a verified TCP path, and vice versa.
 5. **POLICY_READY**: enable the domestic DoH policy and foreign dual-path iterative-recursion race only after their required paths pass validation. Until then, serve valid cache entries and expose a truthful degraded/blocked state. Never leak foreign recursive queries directly to WAN.
 6. **NODE_CHANGE / RECOVERY**: close the affected recursive egress gate before re-resolving the node endpoint and re-validating its path. Reopen only the validated path. Keep the unaffected path isolated and available where safe.
 
@@ -64,7 +65,7 @@ Each query record should include, where available:
 - TTL values
 - total response latency
 - cache hit/miss
-- per-path PassWall and OpenRung latency, transport, RCODE, result validity, and failure reason
+- per-path PassWall and the configured SOCKS5 standby proxy latency, transport, RCODE, result validity, and failure reason
 - winning path and winning answer
 
 The backend must expose a local authenticated/same-origin API for LuCI. The UI refreshes automatically and offers search, type/status/time filters, bounded retention, export, and manual clear. When no real events exist, show “暂无数据”; never invent metrics. Keep memory bounded with a configurable record cap and ring buffer.
@@ -74,7 +75,7 @@ The backend must expose a local authenticated/same-origin API for LuCI. The UI r
 Chinese standalone menu and pages:
 - 总览: real query totals, latency, cache and success metrics
 - 实时查询: live query list and actual answer details
-- 线路竞速: independent PassWall/OpenRung UDP/TCP capability and per-query race results
+- 线路竞速: PassWall primary-path status and configurable SOCKS5 standby-path TCP/UDP capability and failover results
 - 国内 DoH: endpoint health, TLS verification, direct-only policy
 - 缓存: real cache counters/entries where supported
 - 设置: listener, retention, refresh interval and safe controls
@@ -91,8 +92,8 @@ Chinese standalone menu and pages:
 
 Domain classification is a security boundary, not merely a routing preference:
 
-- Domains classified as domestic may use only the configured domestic encrypted DoH endpoints (AliDNS preferred, DNSPod fallback). They must never be sent to PassWall/OpenRung foreign-recursion paths.
-- Domains classified as foreign may use only the independently validated PassWall/OpenRung iterative-recursion paths. They must never be sent to domestic DoH.
+- Domains classified as domestic may use only the configured domestic encrypted DoH endpoints (AliDNS preferred, DNSPod fallback). They must never be sent to PassWall/configured SOCKS5 standby path foreign-recursion paths.
+- Domains classified as foreign may use only the validated PassWall primary and configured SOCKS5 standby iterative-recursion paths. They must never be sent to domestic DoH.
 - No classified query may silently fall back to the other class, system resolver, WAN plaintext DNS, or an unmarked default route.
 - Classification must use maintained domain rules with deterministic precedence for exact domains, suffixes, and explicit exceptions. Conflicting or malformed rule entries must be detected and reported.
 - Queries that cannot be classified safely must follow an explicit configurable unknown-domain policy. The safe default is fail-closed (serve a valid cache entry if available; otherwise block and report the classification reason), not an implicit plaintext or cross-class fallback.
@@ -131,7 +132,7 @@ The Chinese LuCI interface must provide an explicit cache-management page and a 
 PassWall must use the Knot Resolver listener as its DNS server:
 
 - Configure PassWall's DNS server/upstream target to **127.0.0.1:5703** for both domestic and foreign domain handling. All ordinary DNS queries generated or forwarded by PassWall must enter the same local Knot Resolver policy engine; PassWall must not independently send domestic or foreign client DNS to its own public upstreams.
-- Knot Resolver remains the sole policy decision point: domestic domains use only the configured domestic DoH policy; foreign domains use only the validated PassWall/OpenRung iterative-recursion race. PassWall DNS configuration must not override, bypass, or duplicate these decisions.
+- Knot Resolver remains the sole policy decision point: domestic domains use only the configured domestic DoH policy; foreign domains use only the PassWall primary recursion with configured SOCKS5 standby failover. PassWall DNS configuration must not override, bypass, or duplicate these decisions.
 - Do not modify unrelated PassWall node definitions or the user's selected node. Apply only the supported PassWall DNS/upstream integration setting, and preserve a backup plus a clear restore path.
 - Prevent resolver recursion loops: the narrowly scoped bootstrap/control-plane lookups needed to resolve PassWall node endpoints and establish PassWall itself must use the independent encrypted bootstrap mechanism. They must not be sent back through PassWall's own DNS forwarding path or wait on the PassWall proxy that is being initialized.
 - Verify the effective PassWall runtime configuration after applying the setting. Test domestic and foreign queries through PassWall and confirm that both arrive at 127.0.0.1:5703 and follow the correct class policy.
@@ -144,29 +145,29 @@ PassWall must use the Knot Resolver listener as its DNS server:
 The PassWall recursive-DNS path must automatically follow the node currently selected by PassWall, without requiring the user to reconfigure Knot Resolver:
 
 - Monitor the effective PassWall node selection and runtime outbound state using supported local configuration/runtime interfaces (including node switch, restart, reconnect, subscription refresh, and recovery events).
-- On every detected selection or outbound change, immediately close the PassWall recursive-DNS egress gate before the old route can be reused. Keep the independently validated OpenRung path available if it remains healthy.
+- On every detected selection or outbound change, immediately close the PassWall recursive-DNS egress gate before the old route can be reused. Keep the configured SOCKS5 standby proxy available if it remains healthy.
 - Resolve the newly selected node's endpoint hostname through the independent encrypted bootstrap path, not through PassWall itself. Do not modify the selected node definition, server address, port, UUID, credentials, transport, TLS, or other node parameters.
 - Re-bind the PassWall recursion route to the newly selected node's actual outbound path/mark/interface using a supported integration. Do not assume that a fixed interface, stale mark, or old node process represents the current selection.
 - Re-run independent TCP and UDP recursive-path probes through the new selected node. UDP participation requires real end-to-end UDP recursive success; SOCKS5 UDP requires a verified UDP ASSOCIATE. Keep TCP and UDP readiness independent.
-- Reopen only the transport gates that pass validation. If the new PassWall node is not ready, keep that path blocked and report the exact reason; do not fall back to WAN or silently use the previous node. The OpenRung path may continue to win valid races independently.
+- Reopen only the transport gates that pass validation. If the new PassWall node is not ready, keep that path blocked and report the exact reason; do not fall back to WAN or silently use the previous node. The configured SOCKS5 standby path may take over when PassWall is unavailable.
 - Ensure in-flight queries are safely completed, retried through another validated path when policy permits, or failed closed. Never send a query through both old and new node routes after a switch in a way that can leak or create a routing loop.
 - Debounce rapid UI/node changes and handle PassWall restarts, crashes, and configuration reloads idempotently. Recover automatically when the selected node becomes healthy.
 - LuCI must show the currently selected PassWall node identity (non-secret label/ID only), detected switch time, synchronization state, active egress binding, separate UDP/TCP probe results, and any blocked reason. Never expose node credentials or secrets.
-- Acceptance tests must switch between at least two distinct PassWall nodes while generating continuous DNS queries, and verify that subsequent PassWall recursion uses the newly selected node, no stale route remains, no WAN plaintext fallback occurs, and OpenRung remains isolated.
+- Acceptance tests must switch between at least two distinct PassWall nodes while generating continuous DNS queries, and verify that subsequent PassWall recursion uses the newly selected node, no stale route remains, no WAN plaintext fallback occurs, and the configured SOCKS5 standby proxy remains isolated.
 
-## Optional manually configured LAN SOCKS5 standby recursive-DNS path
+## Manually configurable LAN SOCKS5 standby recursive-DNS path
 
-Provide an optional, disabled-by-default **standby** recursive-DNS path through a user-configured SOCKS5 proxy on the local network. This is a backup path, not a replacement for or automatic third participant in the normal PassWall/OpenRung race.
+There are exactly two foreign recursive-DNS paths in this design: (1) the PassWall path, which automatically follows the currently selected PassWall node, and (2) one optional user-configured LAN SOCKS5 standby path. There is no separate fixed OpenRung recursive-DNS path, no hard-coded SOCKS5 endpoint, and no third recursive path.
 
-- Add a Chinese LuCI settings section to enable/disable the standby path and manually configure the LAN SOCKS5 proxy address, port, and optional username/password. Support a LAN-reachable private address as well as loopback. Do not hard-code the OpenRung endpoint; this is a separate user-managed proxy.
-- Normal operation remains the existing independent PassWall/OpenRung recursive race. The manually configured SOCKS5 standby path stays idle and does not receive routine recursive queries while either primary path is healthy.
-- Activate the standby path only when both primary recursive paths are unavailable or fail the current query, and only if the standby path has passed its own current health checks. When a primary path recovers, return to the normal PassWall/OpenRung policy without disrupting in-flight queries.
-- The standby path must perform full iterative recursion from root hints through TLD and authoritative servers. It must not forward queries to a public recursive DNS server.
-- Probe TCP and UDP independently. TCP is eligible only after a real end-to-end recursive TCP probe succeeds. UDP is eligible only after SOCKS5 UDP ASSOCIATE and a real end-to-end recursive UDP probe both succeed. A TCP-only SOCKS5 proxy must be reported as TCP-only and must never be treated as UDP-capable.
-- Validate SOCKS5 handshake, authentication result, UDP relay address/reachability, DNS response validity, and route isolation before opening the standby path. Prevent loops between this proxy, PassWall, OpenRung, and the resolver bootstrap channel.
-- If the standby proxy is unavailable or invalid, keep it blocked and report the reason. Never fall back to direct WAN, domestic DoH, system DNS, or an unmarked default route. Existing valid cache entries may still be served.
-- Changes to the SOCKS5 endpoint or credentials must immediately close the standby egress gate, securely replace configuration, re-probe, and reopen only validated transports.
-- Store credentials with restrictive permissions in system configuration; redact them from status output, logs, exports, and all UI/API responses. Never place secrets in command-line arguments or logs.
-- LuCI must display enabled state, configured LAN endpoint, masked authentication state, TCP/UDP readiness, UDP ASSOCIATE result, probe latency, last validation time, whether standby mode is active, activation reason, and exact failure reason using live backend data.
-- Provide “测试连接” and explicit save/apply actions. A successful SOCKS5 TCP handshake alone must not be reported as successful recursive DNS capability.
-- Acceptance tests must verify that the standby path remains unused while either primary path is healthy, activates only after both primary paths fail, performs genuine iterative recursion over each validated transport, and yields back to the primary policy after recovery.
+- Provide a disabled-by-default standby path in Chinese LuCI. The user can manually set and later change the LAN SOCKS5 IP/hostname, port, and optional username/password. Support LAN-reachable private addresses and loopback. Never hard-code 127.0.0.1:44025.
+- The normal path is PassWall using its currently selected node. The configurable SOCKS5 standby path remains idle while PassWall recursion is healthy; activate it only when PassWall is unavailable or fails, and only after the standby path passes its own health checks.
+- The standby path performs full iterative recursion from root hints through TLD and authoritative servers. It must not forward queries to a public recursive DNS server.
+- Probe TCP and UDP independently. TCP is eligible only after a real end-to-end recursive TCP probe succeeds. UDP is eligible only after SOCKS5 UDP ASSOCIATE and a real end-to-end recursive UDP probe both succeed. A TCP-only SOCKS5 proxy must be reported as TCP-only and never treated as UDP-capable.
+- Validate SOCKS5 handshake, authentication, UDP relay address/reachability, DNS response validity, and route isolation before opening the standby path.
+- If PassWall fails, use only the configured standby SOCKS5 path over transports that have passed validation. If both fail, fail closed. Never fall back to direct WAN, domestic DoH, system DNS, or an unmarked default route. Valid cache entries may still be served.
+- On PassWall node changes, rebind and revalidate the PassWall path using the newly selected node. Keep the configured standby SOCKS5 endpoint unchanged and independently validated; never silently substitute a fixed endpoint.
+- Changes to the SOCKS5 endpoint or credentials immediately close the standby gate, securely apply the new settings, re-probe, and reopen only validated transports.
+- Store credentials with restrictive permissions and redact them from status output, logs, exports, and all UI/API responses. Never put secrets in command-line arguments or logs.
+- LuCI shows enabled state, editable endpoint, masked authentication state, TCP/UDP readiness, UDP ASSOCIATE result, probe latency, last validation time, whether standby is active, activation reason, and exact failure reason using live backend data.
+- Provide “测试连接” and explicit save/apply actions. A successful TCP handshake alone must not be reported as successful recursive DNS capability.
+- Acceptance tests verify that the standby path remains unused while PassWall is healthy, activates only after PassWall fails, performs genuine iterative recursion over each validated transport, and yields back to PassWall after recovery.
