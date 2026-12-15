@@ -1,0 +1,14 @@
+{
+  "luci-app-knot-resolver": {
+    "description": "Knot Resolver 中文管理界面",
+    "read": {
+      "ubus": {
+        "luci": [ "getFeatures" ]
+      },
+      "uci": [ "knot-resolver" ]
+    },
+    "write": {
+      "uci": [ "knot-resolver" ]
+    }
+  }
+}
