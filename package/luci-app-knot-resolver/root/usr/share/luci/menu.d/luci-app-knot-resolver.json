@@ -1,0 +1,13 @@
+{
+  "admin/services/knot-resolver": {
+    "title": "Knot Resolver",
+    "order": 60,
+    "action": {
+      "type": "view",
+      "path": "knot-resolver/overview"
+    },
+    "依赖": {
+      "acl": [ "luci-app-knot-resolver" ]
+    }
+  }
+}
