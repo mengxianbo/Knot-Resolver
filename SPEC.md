@@ -29,6 +29,27 @@
 6. During proxy/node changes, block recursive egress first, verify the new egress, then reopen it. Keep the two paths isolated to prevent routing loops.
 7. Do not modify dnsmasq, DHCP, system port 53, existing PassWall node configuration, or unrelated firewall behavior. The resolver owns only 127.0.0.1:5703.
 
+## Startup dependency and bootstrap DNS (critical)
+
+DNS is a prerequisite for proxy-node startup. The service must not wait for PassWall/OpenRung to become available before bringing up its own DNS bootstrap path; doing so creates a circular dependency in which proxy nodes need DNS but the DNS resolver waits for those same proxies.
+
+Required staged startup state machine:
+
+1. **BASE_DNS**: start the local Knot Resolver listener on 127.0.0.1:5703 (UDP and TCP). Confirm the process is healthy and both transports answer a local readiness probe. This listener is independent of dnsmasq and system port 53.
+2. **BOOTSTRAP**: resolve only the configured proxy-node endpoint hostnames and the configured DoH endpoint hostnames through a dedicated bootstrap resolver path. Bootstrap must not depend on PassWall or OpenRung. Use an explicitly configured bootstrap DoH endpoint addressed through a pinned/bootstrap IP while preserving TLS SNI, certificate-chain validation, and hostname verification. Cache successful bootstrap answers with bounded TTL handling. Never silently use WAN plaintext DNS as a fallback.
+3. **PROXY_START**: allow PassWall and OpenRung to start after their endpoint hostnames have usable bootstrap addresses. Do not rewrite their node configuration. Track node changes and invalidate only the affected bootstrap/egress validation state.
+4. **PATH_PROBE**: independently verify PassWall and OpenRung egress, TCP recursive reachability, and SOCKS5 UDP ASSOCIATE plus real UDP recursive reachability. Record each transport separately; a failed UDP probe must not disable a verified TCP path, and vice versa.
+5. **POLICY_READY**: enable the domestic DoH policy and foreign dual-path iterative-recursion race only after their required paths pass validation. Until then, serve valid cache entries and expose a truthful degraded/blocked state. Never leak foreign recursive queries directly to WAN.
+6. **NODE_CHANGE / RECOVERY**: close the affected recursive egress gate before re-resolving the node endpoint and re-validating its path. Reopen only the validated path. Keep the unaffected path isolated and available where safe.
+
+Bootstrap policy constraints:
+- Bootstrap queries are a narrowly scoped control-plane exception for proxy-node and DoH endpoint hostname resolution, not a general-purpose DNS forwarder.
+- Bootstrap traffic must use the configured encrypted bootstrap transport; no ordinary UDP/TCP DNS fallback and no public recursive-forwarder fallback.
+- If encrypted bootstrap cannot be established, report the exact blocked dependency and keep proxy recursion closed rather than creating a DNS/proxy startup loop or leaking queries.
+- DoH certificate verification must use the configured hostname even when connecting to a bootstrap IP. IP pinning must never disable SNI or certificate hostname validation.
+- The local listener may start before any proxy; foreign recursive traffic remains gated until at least one independently validated proxy path is ready. Both paths failing means fail-closed.
+- LuCI must expose the current startup stage, readiness checks, bootstrap cache/expiry, per-path UDP/TCP validation, and the reason a stage is blocked. These values must come from the runtime backend, not hard-coded UI text.
+
 ## Real DNS telemetry is mandatory
 
 The LuCI UI must show real query events and actual returned answers collected from the resolver/backend. Simulated, seeded, fabricated, or static sample records are prohibited.
