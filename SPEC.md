@@ -171,3 +171,43 @@ There are exactly two foreign recursive-DNS paths in this design: (1) the PassWa
 - LuCI shows enabled state, editable endpoint, masked authentication state, TCP/UDP readiness, UDP ASSOCIATE result, probe latency, last validation time, whether standby is active, activation reason, and exact failure reason using live backend data.
 - Provide “测试连接” and explicit save/apply actions. A successful TCP handshake alone must not be reported as successful recursive DNS capability.
 - Acceptance tests verify that the standby path remains unused while PassWall is healthy, activates only after PassWall fails, performs genuine iterative recursion over each validated transport, and yields back to PassWall after recovery.
+
+
+## Mandatory loop-prevention and DNS dependency isolation (release blocker)
+
+This section is a release-blocking requirement. The package must not be described as complete or ready for user testing until the implementation and acceptance tests below pass.
+
+### Non-negotiable routing invariants
+- The only client-facing resolver listener owned by this package is 127.0.0.1:5703 over UDP and TCP. Knot Resolver must never forward a query to itself, to 127.0.0.1:5703, or to any address/port that routes back into this listener.
+- PassWall's domestic and foreign DNS target must both point to 127.0.0.1:5703 as explicitly requested, but the resolver's own upstream traffic must be isolated from PassWall's DNS interception/redirect rules. A DNS packet emitted by Knot Resolver must never be captured and sent back to 127.0.0.1:5703.
+- Resolver-originated domestic DoH traffic goes directly to the configured HTTPS DoH endpoints and must bypass PassWall proxy redirection. Resolver-originated foreign iterative traffic goes only through the currently validated PassWall selected-node egress, or through the explicitly configured SOCKS5 standby after primary failure. Neither path may be redirected back to the resolver or recursively depend on the DNS listener.
+- Bootstrap DNS is a separate, narrowly scoped control-plane path. It resolves only PassWall node endpoint hostnames and configured DoH endpoint hostnames using authenticated encrypted DoH with pinned bootstrap IPs and normal TLS SNI, certificate-chain, and hostname verification. It must not use PassWall, SOCKS5 standby, the resolver listener, system DNS, or plaintext WAN DNS.
+- No implicit fallback to dnsmasq, system port 53, public recursive DNS, WAN DNS, or an unmarked default route is permitted for resolver upstream traffic.
+- Do not change PassWall node definitions or credentials. Integrate through the supported PassWall DNS target and selected-node/runtime interfaces, and verify actual behavior rather than assuming UCI fields or firewall chains.
+
+### Required loop-prevention implementation
+1. Give Knot Resolver upstream sockets a dedicated, stable process identity and packet mark/routing class distinct from PassWall client traffic, SOCKS5 standby traffic, bootstrap DoH, and ordinary LAN clients.
+2. Add explicit firewall/nftables or iptables rules (matching the actual OpenWrt/PassWall runtime) that:
+   - exempt resolver domestic DoH and bootstrap DoH sockets from PassWall DNS interception;
+   - permit foreign recursive sockets only through the validated selected-node egress or the validated SOCKS5 standby;
+   - reject any resolver-originated DNS packet whose destination or route would re-enter 127.0.0.1:5703, PassWall's DNS redirect, dnsmasq, or another local DNS proxy;
+   - block direct WAN UDP/TCP port 53 from resolver-owned processes;
+   - fail closed if marks, policy rules, route tables, or required firewall hooks cannot be installed or verified.
+3. Avoid self-dependency during startup. Start and readiness-test the local listener first. Establish encrypted bootstrap independently. Only then allow PassWall endpoint hostname resolution and proxy start. Open recursive egress gates only after actual selected-node path probes pass.
+4. Prevent node-change races: close the old PassWall recursive egress gate before changing route bindings; bootstrap the new endpoint independently; bind and probe the newly selected node; then reopen only verified transports. Never retain stale marks/routes or briefly fall back to WAN.
+5. Prevent SOCKS5 recursion: the SOCKS5 proxy server address itself must be reached through the explicitly configured LAN route, not through PassWall or Knot Resolver. If the proxy hostname needs bootstrap, resolve it only through the independent encrypted bootstrap channel. SOCKS5 credentials must not appear in logs or telemetry.
+6. Detect and reject configuration loops, including a SOCKS5 endpoint that resolves/routes through the resolver itself, a PassWall DNS target other than 127.0.0.1:5703, a proxy endpoint captured by its own proxy rules, and a DoH endpoint routed through the DNS policy it is meant to bootstrap.
+7. Keep domestic DoH, foreign iterative recursion, bootstrap DoH, PassWall node transport, and SOCKS5 standby in distinct routing classes. Record intended path and actual egress for diagnostics without recording secrets.
+
+### Mandatory loop acceptance tests
+- Query a domestic domain while capturing packets and prove the resolver's DoH request exits directly over HTTPS and is not redirected into PassWall or the local DNS listener.
+- Query a foreign domain and prove iterative DNS packets use the currently selected PassWall node; verify no resolver-generated DNS packet returns to 127.0.0.1:5703 or the PassWall DNS redirect.
+- Force PassWall failure and prove the configured SOCKS5 standby is used only after its own TCP/UDP validation; verify its server connection does not recurse through PassWall or Knot Resolver.
+- Restore PassWall and prove traffic returns to the selected PassWall node without stale routes or simultaneous unintended paths.
+- Change PassWall nodes while generating continuous queries and prove old egress is closed before new egress opens, with no loop, stale route, or WAN plaintext fallback.
+- Deliberately configure a looped SOCKS5 endpoint or invalid DNS target and prove the service rejects it and reports the exact reason.
+- Verify resolver-owned direct WAN UDP/TCP port 53 is blocked, including service restart, firewall reload, PassWall restart, and network interface flap cases.
+- Run packet-capture-backed tests for both UDP and TCP DNS and for IPv4/IPv6 where supported. A UI status alone is not evidence of loop prevention.
+
+### Release gate
+Do not mark the feature complete, publish a production-ready IPK, or claim loop prevention works until the above invariants are implemented and packet-capture-backed tests pass on OpenWrt 24.10.8 x86_64 with the supported PassWall runtime. If any required isolation hook cannot be verified, keep the affected egress closed and report degraded/blocked status.
