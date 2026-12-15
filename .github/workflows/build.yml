@@ -42,21 +42,14 @@ jobs:
       - name: Prepare feeds and package
         run: |
           cd sdk
-          ./scripts/feeds update luci packages
+          # LuCI's lucihttp ucode binding needs ucode headers from the OpenWrt base feed.
+          # The SDK tarball does not contain that feed's source packages by default.
+          ./scripts/feeds update base luci packages
           ./scripts/feeds install -a
+          ./scripts/feeds install ucode libucode
           mkdir -p package/luci-app-knot-resolver
           cp -a "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/." package/luci-app-knot-resolver/
           make defconfig
-          # The app uses LuCI's standard Lua runtime. Its optional lucihttp
-          # Lua and ucode bindings are not needed; build only liblucihttp.
-          sed -i '/^CONFIG_PACKAGE_liblucihttp-ucode=/d; /^# CONFIG_PACKAGE_liblucihttp-ucode is not set$/d; /^CONFIG_PACKAGE_liblucihttp-lua=/d; /^# CONFIG_PACKAGE_liblucihttp-lua is not set$/d' .config
-          printf '%s\n' '# CONFIG_PACKAGE_liblucihttp-ucode is not set' '# CONFIG_PACKAGE_liblucihttp-lua is not set' >> .config
-          make defconfig
-          grep -Fqx '# CONFIG_PACKAGE_liblucihttp-ucode is not set' .config
-          grep -Fqx '# CONFIG_PACKAGE_liblucihttp-lua is not set' .config
-          # Keep both optional bindings disabled in lucihttp's CMake config.
-          sed -i 's/-DBUILD_LUA=$(if $(CONFIG_PACKAGE_liblucihttp-lua),ON,OFF)/-DBUILD_LUA=OFF/' feeds/luci/contrib/package/lucihttp/Makefile
-          sed -i 's/-DBUILD_UCODE=$(if $(CONFIG_PACKAGE_liblucihttp-ucode),ON,OFF)/-DBUILD_UCODE=OFF/' feeds/luci/contrib/package/lucihttp/Makefile
 
       - name: Compile LuCI package
         run: |
