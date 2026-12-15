@@ -46,6 +46,9 @@ jobs:
           ./scripts/feeds install -a
           mkdir -p package/luci-app-knot-resolver
           cp -a "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/." package/luci-app-knot-resolver/
+          # This LuCI app uses the current ucode-based LuCI runtime; the legacy Lua
+          # binding is not a dependency and the SDK does not ship Lua dev headers.
+          ./scripts/config --disable CONFIG_PACKAGE_liblucihttp-lua
           make defconfig
 
       - name: Compile LuCI package
