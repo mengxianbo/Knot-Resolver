@@ -48,32 +48,11 @@ jobs:
           cp -a "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/." package/luci-app-knot-resolver/
           # This LuCI app uses the current ucode-based LuCI runtime; the legacy Lua
           # binding is not a dependency and the SDK does not ship Lua dev headers.
-          # Disable the unused legacy Lua binding directly in the SDK .config.
           # scripts/config is a directory in this OpenWrt SDK, not an executable.
           sed -i -E '/^CONFIG_PACKAGE_liblucihttp-lua=/d; /^# CONFIG_PACKAGE_liblucihttp-lua is not set$/d' .config
-          printf '%s\\n' '# CONFIG_PACKAGE_liblucihttp-lua is not set' >> .config
+          echo '# CONFIG_PACKAGE_liblucihttp-lua is not set' >> .config
           make defconfig
-          if grep -Eq '^CONFIG_PACKAGE_liblucihttp-lua=(y|m)
-
-      - name: Compile LuCI package
-        run: |
-          cd sdk
-          make package/luci-app-knot-resolver/compile V=s
-
-      - name: Collect IPK
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/dist"
-          find sdk/bin/packages -type f -name 'luci-app-knot-resolver*.ipk' -exec cp -v {} "$GITHUB_WORKSPACE/dist/" \;
-          test -n "$(find "$GITHUB_WORKSPACE/dist" -name '*.ipk' -print -quit)"
-
-      - name: Upload IPK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: luci-app-knot-resolver-openwrt-24.10.8-x86_64
-          path: dist/*.ipk
-          if-no-files-found: error
-          retention-days: 30
- .config; then
+          if grep -Eq '^CONFIG_PACKAGE_liblucihttp-lua=(y|m)$' .config; then
             echo "ERROR: legacy liblucihttp-lua was re-enabled by defconfig"
             exit 1
           fi
