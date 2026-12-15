@@ -46,9 +46,13 @@ jobs:
           ./scripts/feeds install -a
           mkdir -p package/luci-app-knot-resolver
           cp -a "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/." package/luci-app-knot-resolver/
+          # Generate the SDK's initial .config before editing it. A freshly
+          # unpacked SDK does not necessarily contain .config.
+          make defconfig
           # This LuCI app uses the current ucode-based LuCI runtime; the legacy Lua
           # binding is not a dependency and the SDK does not ship Lua dev headers.
           # scripts/config is a directory in this OpenWrt SDK, not an executable.
+          test -f .config
           sed -i -E '/^CONFIG_PACKAGE_liblucihttp-lua=/d; /^# CONFIG_PACKAGE_liblucihttp-lua is not set$/d' .config
           echo '# CONFIG_PACKAGE_liblucihttp-lua is not set' >> .config
           make defconfig
