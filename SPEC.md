@@ -20,7 +20,7 @@
 3. Foreign domains use full iterative recursion from root hints through TLD and authoritative servers. Do not forward foreign queries to public recursive DNS.
 4. Foreign recursion uses PassWall as the primary path and one user-configurable LAN SOCKS5 proxy as the optional standby path:
    - PassWall follows the currently selected PassWall node.
-   - The standby SOCKS5 endpoint is entered and can be changed manually in LuCI; there is no fixed the configured SOCKS5 standby proxy SOCKS5 endpoint and no hard-coded 127.0.0.1:44025 dependency.
+   - The standby SOCKS5 endpoint is entered and can be changed manually in LuCI; there is no fixed endpoint and no hard-coded 127.0.0.1:44025 dependency.
    - The standby SOCKS5 path is used only when the PassWall recursive path is unavailable or fails, after its own health checks pass. It is not a routine second race participant.
    - Each active path must complete genuine full iterative recursion.
    - SERVFAIL, malformed responses, timeouts, and transport errors are not winning answers.
@@ -40,7 +40,7 @@ Required staged startup state machine:
 2. **BOOTSTRAP**: resolve only the configured proxy-node endpoint hostnames and the configured DoH endpoint hostnames through a dedicated bootstrap resolver path. Bootstrap must not depend on PassWall or the configured SOCKS5 standby proxy. Use an explicitly configured bootstrap DoH endpoint addressed through a pinned/bootstrap IP while preserving TLS SNI, certificate-chain validation, and hostname verification. Cache successful bootstrap answers with bounded TTL handling. Never silently use WAN plaintext DNS as a fallback.
 3. **PROXY_START**: allow PassWall and the configured SOCKS5 standby proxy to start after their endpoint hostnames have usable bootstrap addresses. Do not rewrite their node configuration. Track node changes and invalidate only the affected bootstrap/egress validation state.
 4. **PATH_PROBE**: independently verify PassWall and the configured SOCKS5 standby proxy egress, TCP recursive reachability, and SOCKS5 UDP ASSOCIATE plus real UDP recursive reachability. Record each transport separately; a failed UDP probe must not disable a verified TCP path, and vice versa.
-5. **POLICY_READY**: enable the domestic DoH policy and foreign dual-path iterative-recursion race only after their required paths pass validation. Until then, serve valid cache entries and expose a truthful degraded/blocked state. Never leak foreign recursive queries directly to WAN.
+5. **POLICY_READY**: enable the domestic DoH policy and foreign PassWall-primary iterative-recursion policy with validated SOCKS5 standby failover only after their required paths pass validation. Until then, serve valid cache entries and expose a truthful degraded/blocked state. Never leak foreign recursive queries directly to WAN.
 6. **NODE_CHANGE / RECOVERY**: close the affected recursive egress gate before re-resolving the node endpoint and re-validating its path. Reopen only the validated path. Keep the unaffected path isolated and available where safe.
 
 Bootstrap policy constraints:
@@ -75,7 +75,7 @@ The backend must expose a local authenticated/same-origin API for LuCI. The UI r
 Chinese standalone menu and pages:
 - 总览: real query totals, latency, cache and success metrics
 - 实时查询: live query list and actual answer details
-- 线路竞速: PassWall primary-path status and configurable SOCKS5 standby-path TCP/UDP capability and failover results
+- 线路状态: PassWall primary-path status and configurable SOCKS5 standby-path TCP/UDP capability, activation reason, and failover results
 - 国内 DoH: endpoint health, TLS verification, direct-only policy
 - 缓存: real cache counters/entries where supported
 - 设置: listener, retention, refresh interval and safe controls
