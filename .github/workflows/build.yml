@@ -50,13 +50,9 @@ jobs:
           # Do not force-disable SDK packages here: package-level dependencies
           # are resolved by the OpenWrt build system during the target build.
           make defconfig
-          # OpenWrt 24.10 LuCI uses the ucode binding. The legacy Lua
-          # binding is not needed by this package and its headers are not
-          # shipped in the SDK staging tree.
-          # The SDK's scripts/config path is a directory, not the config CLI.
-          # Set the Kconfig symbol directly after defconfig so it is not reset.
-          sed -i '/^CONFIG_PACKAGE_liblucihttp-lua=/d; /^# CONFIG_PACKAGE_liblucihttp-lua is not set$/d' .config
-          printf '%s\n' '# CONFIG_PACKAGE_liblucihttp-lua is not set' >> .config
+          # The SDK has no Lua development headers. OpenWrt 24.10 LuCI
+          # uses the ucode binding; disable only lucihttp's legacy Lua target.
+          sed -i 's/-DBUILD_LUA=$(if $(CONFIG_PACKAGE_liblucihttp-lua),ON,OFF)/-DBUILD_LUA=OFF/' feeds/luci/contrib/package/lucihttp/Makefile
 
       - name: Compile LuCI package
         run: |
