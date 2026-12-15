@@ -53,7 +53,10 @@ jobs:
           # OpenWrt 24.10 LuCI uses the ucode binding. The legacy Lua
           # binding is not needed by this package and its headers are not
           # shipped in the SDK staging tree.
-          ./scripts/config --disable PACKAGE_liblucihttp-lua
+          # The SDK's scripts/config path is a directory, not the config CLI.
+          # Set the Kconfig symbol directly after defconfig so it is not reset.
+          sed -i '/^CONFIG_PACKAGE_liblucihttp-lua=/d; /^# CONFIG_PACKAGE_liblucihttp-lua is not set$/d' .config
+          printf '%s\\n' '# CONFIG_PACKAGE_liblucihttp-lua is not set' >> .config
 
       - name: Compile LuCI package
         run: |
