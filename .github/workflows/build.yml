@@ -51,6 +51,13 @@ jobs:
           # are resolved by the OpenWrt build system during the target build.
           make defconfig
 
+      - name: Build Lua development dependency
+        run: |
+          cd sdk
+          # lucihttp's Lua binding includes lua.h; build liblua first so
+          # OpenWrt's Build/InstallDev stages Lua headers for dependent packages.
+          make package/utils/lua/compile V=s
+
       - name: Compile LuCI package
         run: |
           cd sdk
