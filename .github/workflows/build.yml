@@ -52,7 +52,7 @@ jobs:
         run: |
           cd sdk
           # lucihttp's Lua binding needs liblua's headers in the target staging directory.
-          make package/libs/lua/compile V=s
+          make package/utils/lua/compile V=s
 
       - name: Compile LuCI package
         run: |
