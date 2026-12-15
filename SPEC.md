@@ -159,7 +159,7 @@ The PassWall recursive-DNS path must automatically follow the node currently sel
 
 There are exactly two foreign recursive-DNS paths in this design: (1) the PassWall path, which automatically follows the currently selected PassWall node, and (2) one optional user-configured LAN SOCKS5 standby path. There is no separate fixed OpenRung recursive-DNS path, no hard-coded SOCKS5 endpoint, and no third recursive path.
 
-- Provide a disabled-by-default standby path in Chinese LuCI. The user can manually set and later change the LAN SOCKS5 IP/hostname, port, and optional username/password. Support LAN-reachable private addresses and loopback. Never hard-code 127.0.0.1:44025.
+- Provide a disabled-by-default standby path in Chinese LuCI. The user can manually set and later change the LAN SOCKS5 IP/hostname and port. Username and password are optional; leave both empty when the proxy does not require authentication. Support LAN-reachable private addresses and loopback. Never hard-code 127.0.0.1:44025.
 - The normal path is PassWall using its currently selected node. The configurable SOCKS5 standby path remains idle while PassWall recursion is healthy; activate it only when PassWall is unavailable or fails, and only after the standby path passes its own health checks.
 - The standby path performs full iterative recursion from root hints through TLD and authoritative servers. It must not forward queries to a public recursive DNS server.
 - Probe TCP and UDP independently. TCP is eligible only after a real end-to-end recursive TCP probe succeeds. UDP is eligible only after SOCKS5 UDP ASSOCIATE and a real end-to-end recursive UDP probe both succeed. A TCP-only SOCKS5 proxy must be reported as TCP-only and never treated as UDP-capable.
