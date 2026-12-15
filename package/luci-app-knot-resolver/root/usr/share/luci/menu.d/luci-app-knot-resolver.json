@@ -6,7 +6,7 @@
       "type": "view",
       "path": "knot-resolver/overview"
     },
-    "依赖": {
+    "depends": {
       "acl": [ "luci-app-knot-resolver" ]
     }
   }
