@@ -56,7 +56,7 @@ jobs:
           # The SDK's scripts/config path is a directory, not the config CLI.
           # Set the Kconfig symbol directly after defconfig so it is not reset.
           sed -i '/^CONFIG_PACKAGE_liblucihttp-lua=/d; /^# CONFIG_PACKAGE_liblucihttp-lua is not set$/d' .config
-          printf '%s\\n' '# CONFIG_PACKAGE_liblucihttp-lua is not set' >> .config
+          printf '%s\n' '# CONFIG_PACKAGE_liblucihttp-lua is not set' >> .config
 
       - name: Compile LuCI package
         run: |
