@@ -139,3 +139,18 @@ PassWall must use the Knot Resolver listener as its DNS server:
 - Do not overwrite dnsmasq, DHCP, system port 53, or other DNS clients' settings as part of this integration. The only PassWall change is its DNS target, with user-visible status and rollback.
 - LuCI must display the configured PassWall DNS target, the effective runtime target, last verification time, verification result, and any detected bypass/leak attempt using live backend data.
 
+## PassWall selected-node synchronization for recursive DNS
+
+The PassWall recursive-DNS path must automatically follow the node currently selected by PassWall, without requiring the user to reconfigure Knot Resolver:
+
+- Monitor the effective PassWall node selection and runtime outbound state using supported local configuration/runtime interfaces (including node switch, restart, reconnect, subscription refresh, and recovery events).
+- On every detected selection or outbound change, immediately close the PassWall recursive-DNS egress gate before the old route can be reused. Keep the independently validated OpenRung path available if it remains healthy.
+- Resolve the newly selected node's endpoint hostname through the independent encrypted bootstrap path, not through PassWall itself. Do not modify the selected node definition, server address, port, UUID, credentials, transport, TLS, or other node parameters.
+- Re-bind the PassWall recursion route to the newly selected node's actual outbound path/mark/interface using a supported integration. Do not assume that a fixed interface, stale mark, or old node process represents the current selection.
+- Re-run independent TCP and UDP recursive-path probes through the new selected node. UDP participation requires real end-to-end UDP recursive success; SOCKS5 UDP requires a verified UDP ASSOCIATE. Keep TCP and UDP readiness independent.
+- Reopen only the transport gates that pass validation. If the new PassWall node is not ready, keep that path blocked and report the exact reason; do not fall back to WAN or silently use the previous node. The OpenRung path may continue to win valid races independently.
+- Ensure in-flight queries are safely completed, retried through another validated path when policy permits, or failed closed. Never send a query through both old and new node routes after a switch in a way that can leak or create a routing loop.
+- Debounce rapid UI/node changes and handle PassWall restarts, crashes, and configuration reloads idempotently. Recover automatically when the selected node becomes healthy.
+- LuCI must show the currently selected PassWall node identity (non-secret label/ID only), detected switch time, synchronization state, active egress binding, separate UDP/TCP probe results, and any blocked reason. Never expose node credentials or secrets.
+- Acceptance tests must switch between at least two distinct PassWall nodes while generating continuous DNS queries, and verify that subsequent PassWall recursion uses the newly selected node, no stale route remains, no WAN plaintext fallback occurs, and OpenRung remains isolated.
+
