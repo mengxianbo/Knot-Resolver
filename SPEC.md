@@ -114,3 +114,15 @@ Domestic/foreign classification rules must update automatically and safely:
 - LuCI must show current active rule generation, source, rule counts, last check/update time, next scheduled check, update progress/result, last error, and whether the running policy matches the validated generation. All status must come from the real backend; no simulated success state.
 - Rule-source defaults and update intervals must be documented and configurable. Do not silently introduce an unreviewed third-party rule source or transmit user query logs to rule providers.
 
+## Manual cache management in LuCI
+
+The Chinese LuCI interface must provide an explicit cache-management page and a clearly labeled **清理 DNS 缓存** action:
+
+- Allow the user to inspect real cache statistics and, where the resolver exposes them safely, cache entries and remaining TTL.
+- Provide a manual full-cache flush action with a confirmation step. The UI must explain that subsequent uncached queries may take longer while entries are repopulated.
+- If the backend/resolver supports safe scoped invalidation, optionally allow clearing selected domain entries; do not simulate selective deletion if the underlying cache cannot guarantee it.
+- The action must call a privileged local backend operation through the authenticated same-origin LuCI session/ACL. Never execute arbitrary shell commands supplied by the browser.
+- Return and display the actual operation result, timestamp, number of entries removed when available, and any error. Do not display success before the backend confirms it.
+- Cache clearing must not restart Knot Resolver, change DNS routing policies, erase domain rules, clear query-history records, or modify bootstrap cache unless the user explicitly selects a separately labeled bootstrap-cache action.
+- Protect against accidental repeated clicks and concurrent cache operations. Keep cache statistics truthful during and after the flush.
+
