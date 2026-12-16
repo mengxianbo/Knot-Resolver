@@ -72,7 +72,7 @@ read_passwall_values() {
 
 read_passwall_mark() {
 	[ -r "$PASSWALL_SCRIPT" ] || return 1
-	MARK="$(sed -n 's/^[[:space:]]*FWMARK="\((0x[0-9A-Fa-f][0-9A-Fa-f]*)\)".*/\1/p' "$PASSWALL_SCRIPT" | head -n 1)"
+	MARK="$(sed -n 's/^[[:space:]]*FWMARK="\(0x[0-9A-Fa-f][0-9A-Fa-f]*\)".*/\1/p' "$PASSWALL_SCRIPT" | head -n 1)"
 	case "$MARK" in 0x[0-9A-Fa-f]*) return 0 ;; *) MARK=""; return 1 ;; esac
 }
 
