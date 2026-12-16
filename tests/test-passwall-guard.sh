@@ -7,6 +7,7 @@ trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 mkdir -p "$TMP/bin" "$TMP/run" "$TMP/passwall"
 cat > "$TMP/passwall/var" <<'CACHE'
 ACL_GLOBAL_node='cfg123'
+ACL_GLOBAL_redir_port='1041'
 GLOBAL_SOCKS_server='127.0.0.1:1070'
 CACHE
 cat > "$TMP/passwall/iptables.sh" <<'PASSWALL'
@@ -38,8 +39,6 @@ cat > "$TMP/bin/iptables" <<'MOCK'
 case "$*" in
   "-t mangle -S OUTPUT") printf '%s\n' '-A OUTPUT -j PSW_OUTPUT' ;;
   "-t mangle -S PSW_OUTPUT") printf '%s\n' '-A PSW_OUTPUT -p udp -j PSW_RULE' ;;
-  "-t nat -S OUTPUT") printf '%s\n' '-A OUTPUT -j PSW_OUTPUT' ;;
-  "-t nat -S PSW_OUTPUT") printf '%s\n' '-A PSW_OUTPUT -p tcp -j REDIRECT --to-ports 1041' ;;
   *) exit 1 ;;
 esac
 MOCK
