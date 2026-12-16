@@ -28,7 +28,8 @@ def udp_relay():
     try:
         packet, peer = udp.recvfrom(4096)
         assert packet[:4] == b"\x00\x00\x00\x01"
-        query = packet[4:]
+        assert packet[4:10] == b"\xc6\x29\x00\x04\x00\x35"
+        query = packet[10:]
         # Echo question and return one A record (192.0.2.1).
         qd_end = 12
         while query[qd_end] != 0:
@@ -38,7 +39,7 @@ def udp_relay():
         header = query[:2] + b"\x81\x80" + query[4:6] + b"\x00\x01\x00\x00\x00\x00"
         answer = b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04\xc0\x00\x02\x01"
         dns = header + question + answer
-        udp.sendto(b"\x00\x00\x00\x01" + dns, peer)
+        udp.sendto(b"\x00\x00\x00\x01\xc6\x29\x00\x04\x00\x35" + dns, peer)
     except Exception as exc:
         errors.append(exc)
 
