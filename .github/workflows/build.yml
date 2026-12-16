@@ -69,6 +69,9 @@ jobs:
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/init.d/knot-resolver"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/rpcd/knot-resolver"
           sh "$GITHUB_WORKSPACE/tests/test-diagnose.sh"
+          python3 -m json.tool "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/share/luci/menu.d/luci-app-knot-resolver.json" > /dev/null
+          node --check "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/overview.js"
+          node --check "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/settings.js"
 
       - name: Compile LuCI package
         run: |
