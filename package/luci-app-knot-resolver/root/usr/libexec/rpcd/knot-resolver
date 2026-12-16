@@ -8,26 +8,35 @@ EVENT_FILE="/var/log/knot-resolver/events.jsonl"
 
 passwall_status() {
 	if [ ! -r /etc/config/passwall ] || ! command -v uci >/dev/null 2>&1; then
-		printf '%s\n' '{"installed":false,"enabled":false,"configured_node":"","active_node":"","sync_state":"not_installed"}'
+		printf '%s\n' '{"installed":false,"enabled":false,"configured_node":"","active_node":"","sync_state":"not_installed","guard_state":"unknown","guard_reason":"passwall_not_installed"}'
 		return 0
 	fi
 
+	local configured enabled active passwall_socks cache state guard_state guard_reason
 	configured="$(uci -q get 'passwall.@global[0].node' 2>/dev/null || true)"
 	enabled="$(uci -q get 'passwall.@global[0].enabled' 2>/dev/null || echo 0)"
 	active=""
 	passwall_socks=""
 	cache="/tmp/etc/passwall/var"
+	guard_state="unknown"
+	guard_reason="guard_state_unavailable"
 
 	# PassWall sets ACL_GLOBAL_node only after its selected global node is started.
-	# Read the scalar marker; never source or eval this runtime cache.
+	# Read scalar markers; never source or eval this runtime cache.
 	if [ -r "$cache" ]; then
 		active="$(sed -n "s/^ACL_GLOBAL_node='\\([A-Za-z0-9_-][A-Za-z0-9_-]*\\)'$/\\1/p" "$cache" | tail -n 1)"
 		passwall_socks="$(sed -n "s/^GLOBAL_SOCKS_server='\\([0-9.]*\\):\\([0-9][0-9]*\\)'$/\\1:\\2/p" "$cache" | tail -n 1)"
+	fi
+	if [ -r /var/run/knot-resolver/passwall-guard.state ]; then
+		guard_state="$(sed -n 's/^state=//p' /var/run/knot-resolver/passwall-guard.state | tail -n 1)"
+		guard_reason="$(sed -n 's/^reason=//p' /var/run/knot-resolver/passwall-guard.state | tail -n 1)"
 	fi
 
 	case "$configured" in *[!A-Za-z0-9_-]*|'') configured="" ;; esac
 	case "$active" in *[!A-Za-z0-9_-]*|'') active="" ;; esac
 	case "$passwall_socks" in *[!0-9.:]*|'') passwall_socks="" ;; esac
+	case "$guard_state" in *[!A-Za-z_-]*|'') guard_state="unknown" ;; esac
+	case "$guard_reason" in *[!A-Za-z0-9_-]*|'') guard_reason="unknown" ;; esac
 
 	state="pending"
 	if [ "$enabled" != "1" ]; then
@@ -38,10 +47,9 @@ passwall_status() {
 		state="mismatch"
 	fi
 
-	printf '{"installed":true,"enabled":%s,"configured_node":"%s","active_node":"%s","socks_server":"%s","sync_state":"%s"}\n' \
-		"$([ "$enabled" = "1" ] && echo true || echo false)" "$configured" "$active" "$passwall_socks" "$state"
+	printf '{"installed":true,"enabled":%s,"configured_node":"%s","active_node":"%s","socks_server":"%s","sync_state":"%s","guard_state":"%s","guard_reason":"%s"}\n' \
+		"$([ "$enabled" = "1" ] && echo true || echo false)" "$configured" "$active" "$passwall_socks" "$state" "$guard_state" "$guard_reason"
 }
-
 query_events() {
 	local limit events
 	limit="$(uci -q get knot-resolver.main.query_log_limit 2>/dev/null || echo 2000)"
