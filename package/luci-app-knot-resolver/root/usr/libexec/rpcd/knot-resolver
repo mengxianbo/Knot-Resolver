@@ -3,6 +3,7 @@
 set -eu
 
 DIAGNOSE="/usr/libexec/knot-resolver/diagnose"
+SOCKS_PROBE="/usr/libexec/knot-resolver/socks5-udp-probe"
 
 passwall_status() {
 	if [ ! -r /etc/config/passwall ] || ! command -v uci >/dev/null 2>&1; then
@@ -38,9 +39,47 @@ passwall_status() {
 		"$([ "$enabled" = "1" ] && echo true || echo false)" "$configured" "$active" "$state"
 }
 
+socks5_status() {
+	local enabled host port domain
+	enabled="$(uci -q get knot-resolver.standby.enabled 2>/dev/null || echo 0)"
+	host="$(uci -q get knot-resolver.standby.host 2>/dev/null || true)"
+	port="$(uci -q get knot-resolver.standby.port 2>/dev/null || echo 1080)"
+	domain="$(uci -q get knot-resolver.standby.probe_domain 2>/dev/null || echo www.iana.org)"
+	[ "$enabled" = "1" ] || enabled="false"
+	[ "$enabled" = "false" ] || enabled="true"
+	printf '{"enabled":%s,"host":"%s","port":"%s","probe_domain":"%s","udp_probe":"not_run"}\\n' \\
+		"$enabled" "$host" "$port" "$domain"
+}
+
+probe_socks5_udp() {
+	local enabled host port username password domain
+	enabled="$(uci -q get knot-resolver.standby.enabled 2>/dev/null || echo 0)"
+	[ "$enabled" = "1" ] || {
+		printf '%s\\n' '{"udp_associate":"skipped","reason":"standby_disabled"}'
+		return 0
+	}
+	host="$(uci -q get knot-resolver.standby.host 2>/dev/null || true)"
+	port="$(uci -q get knot-resolver.standby.port 2>/dev/null || echo 1080)"
+	username="$(uci -q get knot-resolver.standby.username 2>/dev/null || true)"
+	password="$(uci -q get knot-resolver.standby.password 2>/dev/null || true)"
+	domain="$(uci -q get knot-resolver.standby.probe_domain 2>/dev/null || echo www.iana.org)"
+	[ -x "$SOCKS_PROBE" ] || {
+		printf '%s\\n' '{"udp_associate":"unavailable","reason":"probe_helper_missing"}'
+		return 1
+	}
+	case "$port" in ''|*[!0-9]*) printf '%s\\n' '{"udp_associate":"failed","reason":"invalid_port"}'; return 1 ;; esac
+	if KNOT_SOCKS_USERNAME="$username" KNOT_SOCKS_PASSWORD="$password" \\
+		"$SOCKS_PROBE" "$host" "$port" "$domain" 5 >/dev/null 2>&1; then
+		printf '%s\\n' '{"udp_associate":"passed","recursive_dns":"passed","reason":"real_udp_recursive_probe_succeeded"}'
+	else
+		printf '%s\\n' '{"udp_associate":"failed","recursive_dns":"failed","reason":"udp_associate_or_recursive_probe_failed"}'
+		return 1
+	fi
+}
+
 case "${1:-}" in
   list)
-    printf '%s\n' '{"diagnose":{},"probe_local":{},"passwall_status":{}}'
+    printf '%s\n' '{"diagnose":{},"probe_local":{},"passwall_status":{},"socks5_status":{},"probe_socks5_udp":{}}'
     exit 0
     ;;
   call)
