@@ -163,11 +163,11 @@ if #response < 4 + 12 then fail("udp_associate_short_response") end
 if response:byte(1) ~= 0 or response:byte(2) ~= 0 or response:byte(3) ~= 0 then fail("invalid_socks_udp_header") end
 local response_atyp = response:byte(4)
 local dns_offset
-if response_atyp == 1 then dns_offset = 10
-elseif response_atyp == 4 then dns_offset = 22
+if response_atyp == 1 then dns_offset = 11
+elseif response_atyp == 4 then dns_offset = 23
 elseif response_atyp == 3 then
 	local domain_len = response:byte(5)
-	dns_offset = 7 + domain_len
+	dns_offset = 8 + domain_len
 else fail("invalid_socks_udp_response_atyp") end
 local dns = response:sub(dns_offset)
 if #dns < 12 then fail("missing_dns_response") end
