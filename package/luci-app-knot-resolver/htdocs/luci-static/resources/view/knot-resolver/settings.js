@@ -39,7 +39,7 @@ return view.extend({
 		o = s.option(form.Value, 'host', 'SOCKS5 IPv4 地址');
 		o.datatype = 'ip4addr';
 		o.placeholder = '例如 192.168.1.2';
-		o.rmempty = false;
+		o.rmempty = true;
 		o.description = '当前探测后端要求填写数字 IPv4，避免启动时通过系统明文 DNS 解析代理主机名。';
 
 		o = s.option(form.Value, 'port', 'SOCKS5 端口');
