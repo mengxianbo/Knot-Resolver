@@ -67,10 +67,10 @@ end
 
 local host = arg[1]
 local port = tonumber(arg[2])
-local username = arg[3] or ""
-local password = arg[4] or ""
-local qname = arg[5] or "www.iana.org"
-local timeout = tonumber(arg[6]) or 4
+local username = os.getenv("KNOT_SOCKS_USERNAME") or ""
+local password = os.getenv("KNOT_SOCKS_PASSWORD") or ""
+local qname = arg[3] or "www.iana.org"
+local timeout = tonumber(arg[4]) or 4
 
 if not ipv4_valid(host) then fail("socks_host_must_be_numeric_ipv4") end
 if not port or port < 1 or port > 65535 or port % 1 ~= 0 then fail("invalid_socks_port") end
