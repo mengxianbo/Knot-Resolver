@@ -65,6 +65,7 @@ jobs:
         run: |
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/diagnose"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/init.d/knot-resolver"
+          sh "$GITHUB_WORKSPACE/tests/test-diagnose.sh"
 
       - name: Compile LuCI package
         run: |
