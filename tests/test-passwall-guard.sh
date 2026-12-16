@@ -37,7 +37,7 @@ cat > "$TMP/bin/iptables" <<'MOCK'
 #!/bin/sh
 case "$*" in
   "-t mangle -S OUTPUT") printf '%s\n' '-A OUTPUT -j PSW_OUTPUT' ;;
-  "-t mangle -S PSW_OUTPUT") printf '%s\n' '-A PSW_OUTPUT -j PSW_RULE' ;;
+  "-t mangle -S PSW_OUTPUT") printf '%s\n' '-A PSW_OUTPUT -p udp -j PSW_RULE' ;;
   "-t nat -S OUTPUT") printf '%s\n' '-A OUTPUT -j PSW_OUTPUT' ;;
   "-t nat -S PSW_OUTPUT") printf '%s\n' '-A PSW_OUTPUT -p tcp -j REDIRECT --to-ports 1041' ;;
   *) exit 1 ;;
