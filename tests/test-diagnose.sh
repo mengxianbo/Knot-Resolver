@@ -83,7 +83,11 @@ echo "PassWall selected-node status test: PASS"
 cat > "$TMP/socks5-udp-probe" <<'MOCK'
 #!/bin/sh
 { [ "$1" = "192.0.2.10" ] && [ "$2" = "1080" ] || [ "$1" = "127.0.0.1" ] && [ "$2" = "1070" ]; } && [ "$3" = "www.iana.org" ] && [ "$4" = "5" ]
-[ "$KNOT_SOCKS_USERNAME" = "test-user" ] && [ "$KNOT_SOCKS_PASSWORD" = "test-pass" ]
+if [ "$1" = "127.0.0.1" ]; then
+  [ -z "$KNOT_SOCKS_USERNAME" ] && [ -z "$KNOT_SOCKS_PASSWORD" ]
+else
+  [ "$KNOT_SOCKS_USERNAME" = "test-user" ] && [ "$KNOT_SOCKS_PASSWORD" = "test-pass" ]
+fi
 MOCK
 chmod 0755 "$TMP/socks5-udp-probe"
 SOCKS_STATUS="$(printf '{}' | PATH="$TMP/bin:$PATH" sh "$RPC_TEST" call socks5_status)"
