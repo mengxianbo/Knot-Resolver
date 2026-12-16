@@ -57,10 +57,18 @@ socks5_status() {
 }
 
 probe_passwall_udp() {
-	local cache socks host port
+	local cache socks host port configured active active_after
 	cache="/tmp/etc/passwall/var"
 	[ -r "$cache" ] || {
 		printf '%s\n' '{"udp_associate":"unavailable","reason":"passwall_runtime_cache_missing"}'
+		return 0
+	}
+	configured="$(uci -q get 'passwall.@global[0].node' 2>/dev/null || true)"
+	active="$(sed -n "s/^ACL_GLOBAL_node='\\([A-Za-z0-9_-][A-Za-z0-9_-]*\\)'$/\\1/p" "$cache" | tail -n 1)"
+	case "$configured" in *[!A-Za-z0-9_-]*|'') configured="" ;; esac
+	case "$active" in *[!A-Za-z0-9_-]*|'') active="" ;; esac
+	[ -n "$configured" ] && [ "$active" = "$configured" ] || {
+		printf '%s\n' '{"udp_associate":"blocked","reason":"passwall_selected_node_not_synchronized"}'
 		return 0
 	}
 	socks="$(sed -n "s/^GLOBAL_SOCKS_server='\\([0-9.]*\\):\\([0-9][0-9]*\\)'$/\\1:\\2/p" "$cache" | tail -n 1)"
@@ -76,7 +84,12 @@ probe_passwall_udp() {
 		return 0
 	}
 	if "$SOCKS_PROBE" "$host" "$port" "www.iana.org" 5 >/dev/null 2>&1; then
-		printf '%s\n' '{"udp_associate":"passed","recursive_dns":"passed","reason":"passwall_selected_node_udp_probe_succeeded"}'
+		active_after="$(sed -n "s/^ACL_GLOBAL_node='\\([A-Za-z0-9_-][A-Za-z0-9_-]*\\)'$/\\1/p" "$cache" | tail -n 1)"
+		if [ "$active_after" = "$active" ]; then
+			printf '%s\n' '{"udp_associate":"passed","recursive_dns":"passed","reason":"passwall_selected_node_udp_probe_succeeded"}'
+		else
+			printf '%s\n' '{"udp_associate":"blocked","reason":"passwall_node_changed_during_probe"}'
+		fi
 	else
 		printf '%s\n' '{"udp_associate":"failed","recursive_dns":"failed","reason":"passwall_selected_node_udp_probe_failed"}'
 	fi
