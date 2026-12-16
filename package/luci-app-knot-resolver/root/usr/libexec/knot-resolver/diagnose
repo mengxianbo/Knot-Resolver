@@ -1,0 +1,64 @@
+#!/bin/sh
+# Read-only runtime diagnostics for Knot Resolver on OpenWrt.
+# This command reports observed state only; it never fabricates capability.
+set -eu
+
+SERVICE="knot-resolver"
+PORT="5703"
+PID=""
+PROCESS="false"
+UDP_LISTEN="unknown"
+TCP_LISTEN="unknown"
+LISTENER_TOOL="none"
+
+if command -v pidof >/dev/null 2>&1; then
+	PID="$(pidof kresd 2>/dev/null || true)"
+	[ -n "$PID" ] && PROCESS="true"
+fi
+
+if command -v ss >/dev/null 2>&1; then
+	LISTENER_TOOL="ss"
+	SOCKETS="$(ss -H -lntu 2>/dev/null || true)"
+elif command -v netstat >/dev/null 2>&1; then
+	LISTENER_TOOL="netstat"
+	SOCKETS="$(netstat -lnut 2>/dev/null || true)"
+else
+	SOCKETS=""
+fi
+
+if [ "$LISTENER_TOOL" != "none" ]; then
+	printf '%s\n' "$SOCKETS" | grep -E '(^|[.:])5703([[:space:]]|$)' | grep -q 'udp' && UDP_LISTEN="true" || UDP_LISTEN="false"
+	printf '%s\n' "$SOCKETS" | grep -E '(^|[.:])5703([[:space:]]|$)' | grep -q 'tcp' && TCP_LISTEN="true" || TCP_LISTEN="false"
+fi
+
+ENABLED="$(uci -q get knot-resolver.main.enabled 2>/dev/null || echo 0)"
+[ "$ENABLED" = "1" ] || ENABLED="false"
+[ "$ENABLED" = "false" ] || ENABLED="true"
+
+printf '{'
+printf '"service":"%s",' "$SERVICE"
+printf '"enabled":%s,' "$ENABLED"
+printf '"process_running":%s,' "$PROCESS"
+printf '"pid":"%s",' "$PID"
+printf '"listen_address":"127.0.0.1",'
+printf '"listen_port":%s,' "$PORT"
+printf '"udp_socket":%s,' "$UDP_LISTEN"
+printf '"tcp_socket":%s,' "$TCP_LISTEN"
+printf '"socket_inspection":"%s",' "$LISTENER_TOOL"
+printf '"features":{'
+printf '"domestic_doh":"not_implemented",'
+printf '"passwall_iterative_egress":"not_implemented",'
+printf '"socks5_standby":"not_implemented",'
+printf '"socks5_udp_associate":"not_implemented",'
+printf '"egress_loop_prevention":"not_implemented",'
+printf '"passwall_node_sync":"not_implemented",'
+printf '"domain_classification":"not_implemented",'
+printf '"rule_updates":"not_implemented",'
+printf '"query_telemetry":"not_implemented",'
+printf '"cache_management":"not_implemented",'
+printf '"health_failover":"not_implemented",'
+printf '"diagnostic_log_api":"not_implemented"'
+printf '},'
+printf '"telemetry":{"available":false,"records":0,"reason":"query event collector is not installed"},'
+printf '"release_ready":false'
+printf '}\n'
