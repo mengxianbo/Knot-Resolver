@@ -11,6 +11,7 @@ RUN_DIR="${KNOT_GUARD_RUN_DIR:-/var/run/knot-resolver}"
 STATE_FILE="${KNOT_GUARD_STATE_FILE:-$RUN_DIR/passwall-guard.state}"
 KRESD_UID="${KNOT_KRESD_UID:-3536}"
 ROOT_SERVER="${KNOT_ROOT_SERVER:-198.41.0.4}"
+REDIR_PORT=""
 
 write_state() {
 	local state="$1" reason="$2" configured="$3" active="$4" mark="$5"
@@ -33,26 +34,43 @@ ensure_chain() {
 	if ! nft list chain inet "$TABLE" "$CHAIN" >/dev/null 2>&1; then
 		nft add chain inet "$TABLE" "$CHAIN" '{ type filter hook output priority -5; policy accept; }' || return 1
 	fi
+	if ! nft list chain inet "$TABLE" output_nat >/dev/null 2>&1; then
+		nft add chain inet "$TABLE" output_nat '{ type nat hook output priority -101; policy accept; }' || return 1
+	fi
 }
 
 block_all() {
 	ensure_chain || return 1
 	nft -f - <<EOF
 flush chain inet $TABLE $CHAIN
+flush chain inet $TABLE output_nat
 add rule inet $TABLE $CHAIN meta skuid $KRESD_UID udp dport 53 counter drop
 add rule inet $TABLE $CHAIN meta skuid $KRESD_UID tcp dport 53 counter drop
 EOF
 }
 
 allow_only_marked() {
-	local mark="$1"
+	local mark="$1" redir_port="$2" tcp_way="$3"
 	ensure_chain || return 1
 	case "$mark" in 0x[0-9A-Fa-f]*) ;; *) return 1 ;; esac
-	nft -f - <<EOF
+	case "$redir_port" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$redir_port" -ge 1 ] && [ "$redir_port" -le 65535 ] || return 1
+	if [ "$tcp_way" = "redirect" ]; then
+		nft -f - <<EOF
 flush chain inet $TABLE $CHAIN
+flush chain inet $TABLE output_nat
+add rule inet $TABLE $CHAIN meta skuid $KRESD_UID udp dport 53 meta mark != $mark counter drop
+add rule inet $TABLE $CHAIN meta skuid $KRESD_UID tcp dport 53 meta mark != $mark counter drop
+add rule inet $TABLE output_nat meta skuid $KRESD_UID tcp dport 53 redirect to :$redir_port
+EOF
+	else
+		nft -f - <<EOF
+flush chain inet $TABLE $CHAIN
+flush chain inet $TABLE output_nat
 add rule inet $TABLE $CHAIN meta skuid $KRESD_UID udp dport 53 meta mark != $mark counter drop
 add rule inet $TABLE $CHAIN meta skuid $KRESD_UID tcp dport 53 meta mark != $mark counter drop
 EOF
+	fi
 }
 
 read_passwall_values() {
@@ -63,11 +81,14 @@ read_passwall_values() {
 	UDP_MODE="$(uci -q get 'passwall.@global[0].udp_proxy_mode' 2>/dev/null || echo proxy)"
 	TCP_WAY="$(uci -q get 'passwall.@global_forwarding[0].tcp_proxy_way' 2>/dev/null || echo redirect)"
 	ACTIVE=""
+	REDIR_PORT=""
 	if [ -r "$PASSWALL_CACHE" ]; then
 		ACTIVE="$(sed -n "s/^ACL_GLOBAL_node='\\([A-Za-z0-9_-][A-Za-z0-9_-]*\\)'$/\\1/p" "$PASSWALL_CACHE" | tail -n 1)"
+		REDIR_PORT="$(sed -n "s/^ACL_GLOBAL_redir_port='\\([0-9][0-9]*\\)'$/\\1/p" "$PASSWALL_CACHE" | tail -n 1)"
 	fi
 	case "$CONFIGURED" in *[!A-Za-z0-9_-]*|'') CONFIGURED="" ;; esac
 	case "$ACTIVE" in *[!A-Za-z0-9_-]*|'') ACTIVE="" ;; esac
+	case "$REDIR_PORT" in *[!0-9]*|'') REDIR_PORT="" ;; esac
 }
 
 read_passwall_mark() {
@@ -144,6 +165,7 @@ cycle() {
 	elif [ "$LOCALHOST_PROXY" != "1" ]; then reason="passwall_localhost_proxy_disabled"
 	elif [ "$TCP_MODE" = "disable" ]; then reason="passwall_tcp_proxy_disabled"
 	elif [ "$UDP_MODE" = "disable" ]; then reason="passwall_udp_proxy_disabled"
+	elif [ -z "$REDIR_PORT" ] || [ "$REDIR_PORT" -lt 1 ] || [ "$REDIR_PORT" -gt 65535 ]; then reason="passwall_redir_port_unavailable"
 	elif ! read_passwall_mark; then reason="passwall_mark_unavailable"
 	elif ! check_passwall_rules; then reason="passwall_output_route_not_ready"
 	fi
@@ -155,7 +177,7 @@ cycle() {
 	fi
 
 	# Open only the marked path, never an unmarked WAN fallback.
-	allow_only_marked "$MARK" || {
+	allow_only_marked "$MARK" "$REDIR_PORT" "$TCP_WAY" || {
 		block_all || return 1
 		write_state "blocked" "nft_guard_update_failed" "$CONFIGURED" "$ACTIVE" "$MARK"
 		return 0
