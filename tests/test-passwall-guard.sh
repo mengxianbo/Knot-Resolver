@@ -84,6 +84,7 @@ grep -Fq 'reason=passwall_marked_recursive_path_verified' "$KNOT_GUARD_STATE_FIL
 grep -Fq 'meta mark != 0x50005731' "$KNOT_NFT_RULES"
 grep -Fq 'udp dport 53' "$KNOT_NFT_RULES"
 grep -Fq 'tcp dport 53' "$KNOT_NFT_RULES"
+grep -Fq 'redirect to :1041' "$KNOT_NFT_RULES"
 
 # A PassWall node transition closes the gate and drops all resolver DNS egress.
 printf "ACL_GLOBAL_node='cfg456'\n" > "$KNOT_PASSWALL_CACHE"
