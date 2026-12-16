@@ -3,10 +3,10 @@
     "description": "Knot Resolver 中文管理界面",
     "read": {
       "ubus": {
-        "knot-resolver": [ "diagnose", "probe_local" ],
+        "knot-resolver": [ "diagnose", "probe_local", "passwall_status" ],
         "luci": [ "getFeatures" ]
       },
-      "uci": [ "knot-resolver" ]
+      "uci": [ "knot-resolver", "passwall" ]
     },
     "write": {
       "uci": [ "knot-resolver" ]
