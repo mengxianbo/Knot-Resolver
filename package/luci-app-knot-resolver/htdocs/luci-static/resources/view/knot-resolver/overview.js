@@ -78,7 +78,7 @@ return view.extend({
 			statusRow('PassWall 当前节点', text(pw.configured_node, '未选择'), '运行时节点：' + text(pw.active_node, '未检测') + '；同步状态：' + text(pw.sync_state, '未知')),
 			statusRow('PassWall 迭代递归', text(features.passwall_iterative_egress), '递归出口绑定与探测尚未接入'),
 			statusRow('SOCKS5 备用线路', socks.enabled ? '已配置' : '未启用', text(socks.host, '未填写') + ':' + text(socks.port, '1080')),
-			statusRow('SOCKS5 UDP ASSOCIATE', text(features.socks5_udp_associate), '可手动执行真实 UDP ASSOCIATE 与 DNS 递归探测；自动接管尚未接入'),
+			statusRow('SOCKS5 UDP ASSOCIATE', (features.socks5_udp_associate === 'manual_probe_available' ? '手动探测可用' : text(features.socks5_udp_associate)), '可手动执行真实 UDP ASSOCIATE 与 DNS 递归探测；自动接管尚未接入'),
 			statusRow('出口防回环', text(features.egress_loop_prevention), '需要设备级路由与抓包验收')
 		];
 
