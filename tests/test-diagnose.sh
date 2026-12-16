@@ -46,3 +46,18 @@ if printf '%s' '{"unsafe":"value"}' | sh "$RPC" call probe_local >/dev/null 2>&1
   exit 1
 fi
 echo "rpcd interface test: PASS"
+
+# Resolver configuration contract: one listener, iterative recursion, no
+# duplicated procd -a listener, and corrected Knot Resolver 5.7 API usage.
+KRES="$ROOT/package/luci-app-knot-resolver/root/etc/knot-resolver/kresd.conf"
+INIT="$ROOT/package/luci-app-knot-resolver/root/etc/init.d/knot-resolver"
+grep -Fq "net.listen('127.0.0.1', 5703, { kind = 'dns' })" "$KRES"
+grep -Fq "modules.load('iterate')" "$KRES"
+grep -Fq "hints.root_file('/usr/share/dns/root.hints')" "$KRES"
+grep -Fq "net.bufsize(1232)" "$KRES"
+grep -Fq "net.tcp_pipeline(100)" "$KRES"
+grep -Fq "cache.storage = 'lmdb:///var/cache/knot-resolver'" "$KRES"
+! grep -Fq "cache.current_storage =" "$KRES"
+! grep -Fq "net.tcp_pipeline(true)" "$KRES"
+! grep -Fq 'procd_append_param command -a' "$INIT"
+echo "resolver configuration contract test: PASS"
