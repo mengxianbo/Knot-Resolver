@@ -37,3 +37,12 @@ assert data["release_ready"] is False
 ' "$OUTPUT"
 
 echo "diagnostic backend test: PASS"
+
+RPC="$ROOT/package/luci-app-knot-resolver/root/usr/libexec/rpcd/knot-resolver"
+METHODS="$(sh "$RPC" list)"
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert "diagnose" in d and "probe_local" in d' "$METHODS"
+if printf '%s' '{"unsafe":"value"}' | sh "$RPC" call probe_local >/dev/null 2>&1; then
+  echo "rpcd plugin accepted unexpected arguments" >&2
+  exit 1
+fi
+echo "rpcd interface test: PASS"
