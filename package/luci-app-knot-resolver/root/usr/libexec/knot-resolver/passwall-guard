@@ -104,7 +104,7 @@ check_passwall_rules() {
 	mangle_output="$(iptables -t mangle -S OUTPUT 2>/dev/null || true)"
 	mangle_chain="$(iptables -t mangle -S PSW_OUTPUT 2>/dev/null || true)"
 	printf '%s\n' "$mangle_output" | grep -Eq -- '(-j|--jump)[[:space:]]+PSW_OUTPUT' || return 1
-	printf '%s\n' "$mangle_chain" | grep -Eq -- '(-j|--jump)[[:space:]]+PSW_RULE' || return 1
+	printf '%s\n' "$mangle_chain" | grep -Eq -- '-p udp .*(-j|--jump)[[:space:]]+PSW_RULE' || return 1
 
 	if [ "$TCP_WAY" = "redirect" ]; then
 		local nat_output nat_chain
@@ -113,7 +113,7 @@ check_passwall_rules() {
 		printf '%s\n' "$nat_output" | grep -Eq -- '(-j|--jump)[[:space:]]+PSW_OUTPUT' || return 1
 		printf '%s\n' "$nat_chain" | grep -Eq -- '(-j|--jump)[[:space:]]+REDIRECT' || return 1
 	elif [ "$TCP_WAY" = "tproxy" ]; then
-		printf '%s\n' "$mangle_chain" | grep -Eq -- '(-j|--jump)[[:space:]]+PSW_RULE' || return 1
+		printf '%s\n' "$mangle_chain" | grep -Eq -- '-p tcp .*(-j|--jump)[[:space:]]+PSW_RULE' || return 1
 	else
 		return 1
 	fi
