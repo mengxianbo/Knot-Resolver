@@ -48,6 +48,8 @@ jobs:
           ./scripts/feeds install ucode libucode
           mkdir -p package/luci-app-knot-resolver
           cp -a "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/." package/luci-app-knot-resolver/
+          chmod 0755 package/luci-app-knot-resolver/root/etc/init.d/knot-resolver
+          chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/diagnose
           chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/rpcd/knot-resolver
           chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/socks5-udp-probe
           chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-collector
