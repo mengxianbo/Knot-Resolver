@@ -3,6 +3,7 @@
     "description": "Knot Resolver 中文管理界面",
     "read": {
       "ubus": {
+        "knot-resolver": [ "diagnose", "probe_local" ],
         "luci": [ "getFeatures" ]
       },
       "uci": [ "knot-resolver" ]
