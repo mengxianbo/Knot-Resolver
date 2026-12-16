@@ -48,6 +48,7 @@ jobs:
           ./scripts/feeds install ucode libucode
           mkdir -p package/luci-app-knot-resolver
           cp -a "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/." package/luci-app-knot-resolver/
+          chmod 0755 package/luci-app-knot-resolver/root/etc/uci-defaults/99-knot-resolver-disable-stock-kresd
           chmod 0755 package/luci-app-knot-resolver/root/etc/init.d/knot-resolver
           chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/diagnose
           chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/rpcd/knot-resolver
@@ -69,6 +70,7 @@ jobs:
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-collector"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-ringbuffer"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/passwall-guard"
+          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/uci-defaults/99-knot-resolver-disable-stock-kresd"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/init.d/knot-resolver"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/rpcd/knot-resolver"
           luac5.1 -p "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/socks5-udp-probe"
