@@ -13,6 +13,14 @@ TCP_LISTEN="unknown"
 LISTENER_TOOL="none"
 DNSTAP_READY="false"
 EVENT_RECORDS=0
+GUARD_STATE="unknown"
+GUARD_REASON="guard_state_unavailable"
+if [ -r /var/run/knot-resolver/passwall-guard.state ]; then
+	GUARD_STATE="$(sed -n 's/^state=//p' /var/run/knot-resolver/passwall-guard.state | tail -n 1)"
+	GUARD_REASON="$(sed -n 's/^reason=//p' /var/run/knot-resolver/passwall-guard.state | tail -n 1)"
+fi
+case "$GUARD_STATE" in *[!A-Za-z_-]*|"") GUARD_STATE="unknown" ;; esac
+case "$GUARD_REASON" in *[!A-Za-z0-9_-]*|"") GUARD_REASON="unknown" ;; esac
 
 if command -v pidof >/dev/null 2>&1; then
 	PID="$(pidof kresd 2>/dev/null || true)"
@@ -58,22 +66,24 @@ printf '"tcp_socket":%s,' "$TCP_LISTEN"
 printf '"socket_inspection":"%s",' "$LISTENER_TOOL"
 printf '"features":{'
 printf '"domestic_doh":"not_implemented",'
-printf '"passwall_iterative_egress":"not_implemented",'
+[ "$GUARD_STATE" = "ready" ] && printf '"passwall_iterative_egress":"verified",' || printf '"passwall_iterative_egress":"blocked_or_unverified",'
 printf '"socks5_standby":"configuration_only",'
 if [ -x /usr/libexec/knot-resolver/socks5-udp-probe ]; then
 	printf '"socks5_udp_associate":"manual_probe_available",'
 else
 	printf '"socks5_udp_associate":"not_implemented",'
 fi
-printf '"egress_loop_prevention":"not_implemented",'
-printf '"passwall_node_sync":"not_implemented",'
+printf '"egress_loop_prevention":"nft_uid_scoped_guard",'
+[ "$GUARD_STATE" = "ready" ] && printf '"passwall_node_sync":"synced",' || printf '"passwall_node_sync":"not_ready",'
 printf '"domain_classification":"not_implemented",'
 printf '"rule_updates":"not_implemented",'
 [ "$DNSTAP_READY" = "true" ] && printf '"query_telemetry":"available",' || printf '"query_telemetry":"not_ready",'
 printf '"cache_management":"not_implemented",'
 printf '"health_failover":"not_implemented",'
-printf '"diagnostic_log_api":"not_implemented"'
+printf '"diagnostic_log_api":"not_implemented",' 
+printf '"passwall_guard_state":"%s","passwall_guard_reason":"%s"' "$GUARD_STATE" "$GUARD_REASON"
 printf '},'
 printf '"telemetry":{"available":%s,"records":%s},' "$DNSTAP_READY" "$EVENT_RECORDS"
+printf '"passwall_guard":{"state":"%s","reason":"%s"},' "$GUARD_STATE" "$GUARD_REASON"
 printf '"release_ready":false'
 printf '}\n'
