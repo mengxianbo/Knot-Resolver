@@ -27,7 +27,6 @@ start_service() {
 	procd_set_param command "$PROG"
 	procd_append_param command --noninteractive
 	procd_append_param command -c "$CONFIG"
-	procd_append_param command -a "127.0.0.1#5703"
 	procd_set_param user kresd
 	procd_set_param group kresd
 	procd_set_param respawn 3600 5 5
