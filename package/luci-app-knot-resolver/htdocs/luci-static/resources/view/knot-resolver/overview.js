@@ -75,12 +75,26 @@ return view.extend({
 			statusRow('本地 DNS · UDP', udpState, '127.0.0.1:5703'),
 			statusRow('本地 DNS · TCP', tcpState, '127.0.0.1:5703'),
 			statusRow('国内加密 DNS', text(features.domestic_doh), 'DoH / DoT 后端尚未接入'),
-			statusRow('PassWall 当前节点', text(pw.configured_node, '未选择'), '运行时节点：' + text(pw.active_node, '未检测') + '；同步状态：' + text(pw.sync_state, '未知')),
+			statusRow('PassWall 当前节点', text(pw.configured_node, '未选择'), '运行时节点：' + text(pw.active_node, '未检测') + '；同步状态：' + text(pw.sync_state, '未知') + '；本地 SOCKS：' + text(pw.socks_server, '未运行')),
 			statusRow('PassWall 迭代递归', text(features.passwall_iterative_egress), '递归出口绑定与探测尚未接入'),
 			statusRow('SOCKS5 备用线路', socks.enabled ? '已配置' : '未启用', text(socks.host, '未填写') + ':' + text(socks.port, '1080')),
 			statusRow('SOCKS5 UDP ASSOCIATE', (features.socks5_udp_associate === 'manual_probe_available' ? '手动探测可用' : text(features.socks5_udp_associate)), '可手动执行真实 UDP ASSOCIATE 与 DNS 递归探测；自动接管尚未接入'),
 			statusRow('出口防回环', text(features.egress_loop_prevention), '需要设备级路由与抓包验收')
 		];
+
+		var passwallProbeButton = E('button', {
+			'class': 'btn cbi-button cbi-button-action',
+			'click': ui.createHandlerFn(this, function() {
+				return callPasswallProbe().then(function(result) {
+					var message = result.udp_associate === 'passed' ?
+						'PassWall 当前节点 SOCKS 的 UDP ASSOCIATE 与真实 DNS 探测通过。' :
+						'PassWall 当前节点 UDP 探测未通过：' + text(result.reason, '未知原因');
+					ui.addNotification(null, E('p', {}, message), result.udp_associate === 'passed' ? 'info' : 'warning');
+				}).catch(function(err) {
+					ui.addNotification(null, E('p', {}, 'PassWall UDP 探测调用失败：' + String(err)), 'error');
+				});
+			})
+		}, '测试 PassWall 当前节点 UDP');
 
 		var probeButton = E('button', {
 			'class': 'btn cbi-button cbi-button-action',
@@ -105,7 +119,7 @@ return view.extend({
 				E('div', { 'class': 'cbi-button cbi-button-action', 'style': 'pointer-events:none;opacity:0.85' }, ready ? '验收通过' : '开发中 · 未达到发布条件')
 			]),
 			E('div', { 'class': 'alert-message ' + (ready ? 'success' : 'warning') }, warning),
-			E('div', { 'style': 'margin:12px 0' }, [ probeButton ]),
+			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;margin:12px 0' }, [ probeButton, passwallProbeButton ]),
 			E('div', { 'style': 'display:flex;gap:12px;flex-wrap:wrap;margin:16px 0' }, [
 				metric('服务状态', processState, '配置开关：' + text(d.enabled)),
 				metric('本地 UDP', udpState, '监听端口 5703'),
