@@ -13,6 +13,8 @@ define Package/luci-app-knot-resolver/postinst
 		/etc/init.d/kresd stop >/dev/null 2>&1 || true
 		/etc/init.d/kresd disable >/dev/null 2>&1 || true
 	}
+	/etc/init.d/knot-resolver enable >/dev/null 2>&1 || true
+	/etc/init.d/knot-resolver start >/dev/null 2>&1 || true
 }
 exit 0
 endef
