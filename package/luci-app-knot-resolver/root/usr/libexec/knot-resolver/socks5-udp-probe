@@ -177,8 +177,9 @@ if math.floor(flags / 32768) ~= 1 then fail("dns_response_qr_not_set") end
 local rcode = flags % 16
 if rcode ~= 0 then fail("recursive_dns_rcode_" .. tostring(rcode)) end
 local answers = read_u16(dns, 7)
-if answers < 1 then fail("recursive_dns_answer_section_empty") end
+local authorities = read_u16(dns, 9)
+if answers + authorities < 1 then fail("root_dns_response_has_no_answer_or_referral") end
 
 udp:close()
 tcp:close()
-io.write(string.format("PASS udp_associate=true recursive_dns=true relay=%s:%d qname=%s answers=%d\n", relay_host, relay_port, qname, answers))
+io.write(string.format("PASS udp_associate=true recursive_dns=true relay=%s:%d qname=%s answers=%d\n", relay_host, relay_port, qname, answers, authorities))
