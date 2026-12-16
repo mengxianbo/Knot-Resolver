@@ -6,6 +6,17 @@ LUCI_PKGARCH:=all
 PKG_VERSION:=0.1.0
 PKG_RELEASE:=1
 
+define Package/luci-app-knot-resolver/postinst
+#!/bin/sh
+[ -n "$IPKG_INSTROOT" ] || {
+	[ -x /etc/init.d/kresd ] && {
+		/etc/init.d/kresd stop >/dev/null 2>&1 || true
+		/etc/init.d/kresd disable >/dev/null 2>&1 || true
+	}
+}
+exit 0
+endef
+
 include $(TOPDIR)/feeds/luci/luci.mk
 
 # call BuildPackage - OpenWrt buildroot signature
