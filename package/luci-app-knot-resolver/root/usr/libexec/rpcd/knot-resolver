@@ -75,7 +75,6 @@ probe_socks5_udp() {
 		printf '%s\n' '{"udp_associate":"passed","recursive_dns":"passed","reason":"real_udp_recursive_probe_succeeded"}'
 	else
 		printf '%s\n' '{"udp_associate":"failed","recursive_dns":"failed","reason":"udp_associate_or_recursive_probe_failed"}'
-		return 1
 	fi
 }
 
