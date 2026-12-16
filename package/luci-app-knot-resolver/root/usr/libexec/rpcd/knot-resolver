@@ -1,18 +1,50 @@
 #!/bin/sh
-# rpcd executable plugin: fixed, read-only methods only.
-# No browser-supplied command, path, UCI key, or shell fragment is executed.
+# rpcd executable plugin: fixed methods only; never execute browser-supplied shell.
 set -eu
 
 DIAGNOSE="/usr/libexec/knot-resolver/diagnose"
 
+passwall_status() {
+	if [ ! -r /etc/config/passwall ] || ! command -v uci >/dev/null 2>&1; then
+		printf '%s\n' '{"installed":false,"enabled":false,"configured_node":"","active_node":"","sync_state":"not_installed"}'
+		return 0
+	fi
+
+	configured="$(uci -q get 'passwall.@global[0].node' 2>/dev/null || true)"
+	enabled="$(uci -q get 'passwall.@global[0].enabled' 2>/dev/null || echo 0)"
+	active=""
+	cache="/tmp/etc/passwall/var"
+
+	# PassWall writes ACL_GLOBAL_node after start_global() has actually launched
+	# the configured global node. Parse only the expected quoted UCI section ID;
+	# never source or eval PassWall's runtime cache from this read-only API.
+	if [ -r "$cache" ]; then
+		active="$(sed -n "s/^ACL_GLOBAL_node='\\([A-Za-z0-9_-][A-Za-z0-9_-]*\\)'$/\\1/p" "$cache" | tail -n 1)"
+	fi
+
+	case "$configured" in *[!A-Za-z0-9_-]*|'') configured="" ;; esac
+	case "$active" in *[!A-Za-z0-9_-]*|'') active="" ;; esac
+
+	state="pending"
+	if [ "$enabled" != "1" ]; then
+		state="disabled"
+	elif [ -n "$configured" ] && [ "$active" = "$configured" ]; then
+		state="synced"
+	elif [ -n "$active" ] && [ -n "$configured" ]; then
+		state="mismatch"
+	fi
+
+	printf '{"installed":true,"enabled":%s,"configured_node":"%s","active_node":"%s","sync_state":"%s"}\n' \
+		"$([ "$enabled" = "1" ] && echo true || echo false)" "$configured" "$active" "$state"
+}
+
 case "${1:-}" in
   list)
-    printf '%s\n' '{"diagnose":{},"probe_local":{}}'
+    printf '%s\n' '{"diagnose":{},"probe_local":{},"passwall_status":{}}'
     exit 0
     ;;
   call)
     method="${2:-}"
-    # rpcd passes JSON arguments on stdin. These methods intentionally accept none.
     input="$(cat)"
     case "$input" in
       ""|"{}") ;;
@@ -22,13 +54,14 @@ case "${1:-}" in
       diagnose)
         exec "$DIAGNOSE"
         ;;
+      passwall_status)
+        passwall_status
+        ;;
       probe_local)
         [ -x "$DIAGNOSE" ] || {
           printf '%s\n' '{"error":"diagnostic_backend_missing"}'
           exit 1
         }
-        # Report local listener probes independently. kdig is optional; absence
-        # is explicitly "unavailable", never treated as a successful DNS test.
         udp="unavailable"
         tcp="unavailable"
         if command -v kdig >/dev/null 2>&1; then
