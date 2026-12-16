@@ -6,6 +6,8 @@ USE_PROCD=1
 
 PROG=/usr/sbin/kresd
 CONFIG=/etc/knot-resolver/kresd.conf
+ROOT_HINTS=/etc/knot-resolver/root.hints
+CACHE_DIR=/var/cache/knot-resolver
 UCI_CONFIG=knot-resolver
 
 start_service() {
@@ -20,6 +22,19 @@ start_service() {
 	}
 	[ -r "$CONFIG" ] || {
 		logger -t knot-resolver "configuration not readable: $CONFIG"
+		return 1
+	}
+	[ -r "$ROOT_HINTS" ] || {
+		logger -t knot-resolver "official root hints not readable: $ROOT_HINTS"
+		return 1
+	}
+
+	mkdir -p "$CACHE_DIR" || {
+		logger -t knot-resolver "cannot create LMDB cache directory: $CACHE_DIR"
+		return 1
+	}
+	chown -R kresd:kresd "$CACHE_DIR" || {
+		logger -t knot-resolver "cannot set LMDB cache ownership"
 		return 1
 	}
 
