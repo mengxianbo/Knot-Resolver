@@ -2,7 +2,7 @@ name: OpenWrt 24.10.8 x86_64 IPK
 
 on:
   push:
-    branches: [ "main", "feature/full-spec-implementation", "feature/complete-dns-backend" ]
+    branches: [ "main", "feature/full-spec-implementation", "feature/complete-dns-backend", "feature/knot-resolver-runtime-backend" ]
     paths:
       - "package/**"
       - "root/**"
