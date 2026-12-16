@@ -1,42 +1,100 @@
 'use strict';
 'require view';
-'require form';
 'require rpc';
 'require ui';
 
-var callStatus = rpc.declare({
-	object: 'luci',
-	method: 'getFeatures',
-	expect: { features: {} }
+var callDiagnose = rpc.declare({
+	object: 'knot-resolver',
+	method: 'diagnose'
 });
+
+var callProbe = rpc.declare({
+	object: 'knot-resolver',
+	method: 'probe_local'
+});
+
+function text(value, fallback) {
+	return value === undefined || value === null || value === '' ? (fallback || '未知') : String(value);
+}
+
+function metric(label, value, detail) {
+	return E('div', { 'class': 'cbi-section', 'style': 'margin:0;padding:16px;min-width:150px;flex:1 1 180px' }, [
+		E('div', { 'style': 'font-size:13px;color:var(--text-color-secondary);margin-bottom:8px' }, label),
+		E('div', { 'style': 'font-size:22px;font-weight:600;line-height:1.3' }, value),
+		detail ? E('div', { 'style': 'font-size:12px;color:var(--text-color-secondary);margin-top:6px' }, detail) : ''
+	]);
+}
+
+function statusRow(label, value, detail) {
+	return E('tr', {}, [
+		E('td', {}, label),
+		E('td', {}, E('strong', {}, value)),
+		E('td', { 'style': 'color:var(--text-color-secondary)' }, detail || '')
+	]);
+}
 
 return view.extend({
 	load: function() {
-		return Promise.resolve({});
+		return Promise.all([
+			callDiagnose().catch(function(err) { return { error: String(err) }; }),
+			callProbe().catch(function(err) { return { error: String(err) }; })
+		]);
 	},
 
-	render: function() {
+	render: function(data) {
+		var d = data[0] || {};
+		var p = data[1] || {};
+		var features = d.features || {};
+		var telemetry = d.telemetry || {};
+		var ready = d.release_ready === true;
+		var processState = d.process_running === true ? '运行中' : '未运行';
+		var udpState = p.udp_query === 'passed' ? '正常' : text(p.udp_query, '未检测');
+		var tcpState = p.tcp_query === 'passed' ? '正常' : text(p.tcp_query, '未检测');
+		var warning = d.error || p.error || '当前版本仍处于基础接入阶段；未实现的功能会明确显示，不会伪造运行状态。';
+		var rows = [
+			statusRow('Knot Resolver 进程', processState, 'PID: ' + text(d.pid, '—')),
+			statusRow('本地 DNS · UDP', udpState, '127.0.0.1:5703'),
+			statusRow('本地 DNS · TCP', tcpState, '127.0.0.1:5703'),
+			statusRow('国内加密 DNS', text(features.domestic_doh), 'DoH / DoT 后端尚未接入'),
+			statusRow('PassWall 迭代递归', text(features.passwall_iterative_egress), '当前节点自动同步尚未接入'),
+			statusRow('SOCKS5 备用线路', text(features.socks5_standby), 'UDP ASSOCIATE 尚未接入'),
+			statusRow('出口防回环', text(features.egress_loop_prevention), '需要设备级路由与抓包验收')
+		];
 		var root = E('div', { 'class': 'cbi-map' }, [
-			E('h2', {}, _('Knot Resolver DNS 管理')),
-			E('p', { 'class': 'alert-message notice' },
-				_('目标监听：127.0.0.1:5703（UDP + TCP）。本页面只展示后端提供的真实数据；没有采集到查询时不会生成示例记录。')),
-			E('div', { 'class': 'alert-message warning' },
-				_('实时查询采集后端尚未接入：当前不显示伪造的查询量、延迟、缓存命中率或解析结果。')),
-			E('h3', {}, _('协议与线路')),
-			E('table', { 'class': 'table' }, [
-				E('tr', {}, [ E('th', {}, _('项目')), E('th', {}, _('状态')) ]),
-				E('tr', {}, [ E('td', {}, _('本地 DNS UDP')), E('td', {}, _('待后端实测')) ]),
-				E('tr', {}, [ E('td', {}, _('本地 DNS TCP')), E('td', {}, _('待后端实测')) ]),
-				E('tr', {}, [ E('td', {}, _('PassWall 递归 UDP / TCP')), E('td', {}, _('待端到端验证')) ]),
-				E('tr', {}, [ E('td', {}, _('OpenRung 递归 UDP / TCP')), E('td', {}, _('待端到端验证')) ])
+			E('div', { 'style': 'display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px' }, [
+				E('div', {}, [
+					E('h2', { 'style': 'margin-bottom:6px' }, 'Knot Resolver'),
+					E('div', { 'style': 'color:var(--text-color-secondary)' }, '官方解析核心 · OpenWrt 中文控制中心')
+				]),
+				E('div', { 'class': 'cbi-button cbi-button-action', 'style': 'pointer-events:none;opacity:0.85' }, ready ? '验收通过' : '开发中 · 未达到发布条件')
 			]),
-			E('h3', {}, _('实时 DNS 查询')),
-			E('p', {}, _('暂无真实查询数据。完成查询事件采集器后，此处显示时间、客户端、域名、类型、传输协议、真实答案、TTL、响应码、耗时及两路竞速详情。'))
+			E('div', { 'class': 'alert-message ' + (ready ? 'success' : 'warning') }, warning),
+			E('div', { 'style': 'display:flex;gap:12px;flex-wrap:wrap;margin:16px 0' }, [
+				metric('服务状态', processState, '配置开关：' + text(d.enabled)),
+				metric('本地 UDP', udpState, '监听端口 5703'),
+				metric('本地 TCP', tcpState, '监听端口 5703'),
+				metric('真实查询记录', text(telemetry.records, '0'), telemetry.available ? '采集器已连接' : '采集器未安装')
+			]),
+			E('h3', {}, '解析与代理线路'),
+			E('table', { 'class': 'table' }, [
+				E('tr', {}, [
+					E('th', {}, '功能'),
+					E('th', {}, '当前状态'),
+					E('th', {}, '说明')
+				])
+			].concat(rows)),
+			E('h3', { 'style': 'margin-top:22px' }, '运行信息'),
+			E('div', { 'class': 'cbi-section' }, [
+				E('div', { 'style': 'display:flex;gap:24px;flex-wrap:wrap;padding:12px' }, [
+					E('div', {}, [ E('small', {}, '监听地址'), E('div', {}, text(d.listen_address, '127.0.0.1') + ':' + text(d.listen_port, '5703')) ]),
+					E('div', {}, [ E('small', {}, '进程 PID'), E('div', {}, text(d.pid, '—')) ]),
+					E('div', {}, [ E('small', {}, '检测工具'), E('div', {}, text(p.probe_tool, '不可用')) ]),
+					E('div', {}, [ E('small', {}, '发布就绪'), E('div', {}, ready ? '是' : '否') ])
+				])
+			]),
+			E('p', { 'style': 'margin-top:14px;color:var(--text-color-secondary);font-size:12px' },
+				'说明：本页面数据来自本机 rpcd 诊断与 DNS 探测。编译成功不代表 PassWall 节点跟随、加密上游、UDP 代理或防泄漏已经通过设备验收。')
 		]);
 		return root;
-	},
-
-	handleSaveApply: null,
-	handleSave: null,
-	handleReset: null
+	}
 });
