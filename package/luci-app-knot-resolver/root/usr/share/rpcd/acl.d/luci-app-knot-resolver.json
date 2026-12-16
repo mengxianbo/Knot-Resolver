@@ -3,7 +3,7 @@
     "description": "Knot Resolver 中文管理界面",
     "read": {
       "ubus": {
-        "knot-resolver": [ "diagnose", "probe_local", "passwall_status" ],
+        "knot-resolver": [ "diagnose", "probe_local", "passwall_status", "socks5_status", "probe_socks5_udp" ],
         "luci": [ "getFeatures" ]
       },
       "uci": [ "knot-resolver", "passwall" ]
