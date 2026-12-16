@@ -13,6 +13,11 @@ var callProbe = rpc.declare({
 	method: 'probe_local'
 });
 
+var callPasswall = rpc.declare({
+	object: 'knot-resolver',
+	method: 'passwall_status'
+});
+
 function text(value, fallback) {
 	return value === undefined || value === null || value === '' ? (fallback || '未知') : String(value);
 }
@@ -37,13 +42,15 @@ return view.extend({
 	load: function() {
 		return Promise.all([
 			callDiagnose().catch(function(err) { return { error: String(err) }; }),
-			callProbe().catch(function(err) { return { error: String(err) }; }),\n\t\t\tcallPasswall().catch(function(err) { return { error: String(err), sync_state: 'unavailable' }; })
+			callProbe().catch(function(err) { return { error: String(err) }; }),
+			callPasswall().catch(function(err) { return { error: String(err), sync_state: 'unavailable' }; })
 		]);
 	},
 
 	render: function(data) {
 		var d = data[0] || {};
-		var p = data[1] || {};\n\t\tvar pw = data[2] || {};
+		var p = data[1] || {};
+		var pw = data[2] || {};
 		var features = d.features || {};
 		var telemetry = d.telemetry || {};
 		var ready = d.release_ready === true;
@@ -56,7 +63,8 @@ return view.extend({
 			statusRow('本地 DNS · UDP', udpState, '127.0.0.1:5703'),
 			statusRow('本地 DNS · TCP', tcpState, '127.0.0.1:5703'),
 			statusRow('国内加密 DNS', text(features.domestic_doh), 'DoH / DoT 后端尚未接入'),
-			statusRow('PassWall 当前节点', text(pw.configured_node, '未选择'), '运行时节点：' + text(pw.active_node, '未检测') + '；同步状态：' + text(pw.sync_state, '未知')),\n\t\t\tstatusRow('PassWall 迭代递归', text(features.passwall_iterative_egress), '递归出口绑定与探测尚未接入'),
+			statusRow('PassWall 当前节点', text(pw.configured_node, '未选择'), '运行时节点：' + text(pw.active_node, '未检测') + '；同步状态：' + text(pw.sync_state, '未知')),
+			statusRow('PassWall 迭代递归', text(features.passwall_iterative_egress), '递归出口绑定与探测尚未接入'),
 			statusRow('SOCKS5 备用线路', text(features.socks5_standby), 'UDP ASSOCIATE 尚未接入'),
 			statusRow('出口防回环', text(features.egress_loop_prevention), '需要设备级路由与抓包验收')
 		];
