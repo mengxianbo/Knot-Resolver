@@ -1,0 +1,200 @@
+#!/bin/sh
+# Fail-closed egress guard for Knot Resolver's iterative DNS traffic.
+# Only packets owned by kresd and destined to DNS port 53 are filtered.
+set -u
+
+TABLE="knot_resolver_guard"
+CHAIN="output"
+PASSWALL_CACHE="/tmp/etc/passwall/var"
+PASSWALL_SCRIPT="/usr/share/passwall/iptables.sh"
+STATE_FILE="/var/run/knot-resolver/passwall-guard.state"
+KRESD_UID="3536"
+ROOT_SERVER="198.41.0.4"
+
+write_state() {
+	local state="$1" reason="$2" configured="$3" active="$4" mark="$5"
+	mkdir -p /var/run/knot-resolver
+	{
+		printf 'state=%s\n' "$state"
+		printf 'reason=%s\n' "$reason"
+		printf 'configured_node=%s\n' "$configured"
+		printf 'active_node=%s\n' "$active"
+		printf 'mark=%s\n' "$mark"
+		printf 'checked_at=%s\n' "$(date -Iseconds 2>/dev/null || date)"
+	} > "$STATE_FILE.new" && mv "$STATE_FILE.new" "$STATE_FILE"
+}
+
+ensure_chain() {
+	command -v nft >/dev/null 2>&1 || return 1
+	if ! nft list table inet "$TABLE" >/dev/null 2>&1; then
+		nft add table inet "$TABLE" || return 1
+	fi
+	if ! nft list chain inet "$TABLE" "$CHAIN" >/dev/null 2>&1; then
+		nft add chain inet "$TABLE" "$CHAIN" '{ type filter hook output priority -5; policy accept; }' || return 1
+	fi
+}
+
+block_all() {
+	ensure_chain || return 1
+	nft -f - <<EOF
+flush chain inet $TABLE $CHAIN
+add rule inet $TABLE $CHAIN meta skuid $KRESD_UID udp dport 53 counter drop
+add rule inet $TABLE $CHAIN meta skuid $KRESD_UID tcp dport 53 counter drop
+EOF
+}
+
+allow_only_marked() {
+	local mark="$1"
+	ensure_chain || return 1
+	case "$mark" in 0x[0-9A-Fa-f]*) ;; *) return 1 ;; esac
+	nft -f - <<EOF
+flush chain inet $TABLE $CHAIN
+add rule inet $TABLE $CHAIN meta skuid $KRESD_UID udp dport 53 meta mark != $mark counter drop
+add rule inet $TABLE $CHAIN meta skuid $KRESD_UID tcp dport 53 meta mark != $mark counter drop
+EOF
+}
+
+read_passwall_values() {
+	CONFIGURED="$(uci -q get 'passwall.@global[0].node' 2>/dev/null || true)"
+	ENABLED="$(uci -q get 'passwall.@global[0].enabled' 2>/dev/null || echo 0)"
+	LOCALHOST_PROXY="$(uci -q get 'passwall.@global[0].localhost_proxy' 2>/dev/null || echo 1)"
+	TCP_MODE="$(uci -q get 'passwall.@global[0].tcp_proxy_mode' 2>/dev/null || echo proxy)"
+	UDP_MODE="$(uci -q get 'passwall.@global[0].udp_proxy_mode' 2>/dev/null || echo proxy)"
+	TCP_WAY="$(uci -q get 'passwall.@global_forwarding[0].tcp_proxy_way' 2>/dev/null || echo redirect)"
+	ACTIVE=""
+	if [ -r "$PASSWALL_CACHE" ]; then
+		ACTIVE="$(sed -n "s/^ACL_GLOBAL_node='\\([A-Za-z0-9_-][A-Za-z0-9_-]*\\)'$/\\1/p" "$PASSWALL_CACHE" | tail -n 1)"
+	fi
+	case "$CONFIGURED" in *[!A-Za-z0-9_-]*|'') CONFIGURED="" ;; esac
+	case "$ACTIVE" in *[!A-Za-z0-9_-]*|'') ACTIVE="" ;; esac
+}
+
+read_passwall_mark() {
+	[ -r "$PASSWALL_SCRIPT" ] || return 1
+	MARK="$(sed -n 's/^[[:space:]]*FWMARK="\\(0x[0-9A-Fa-f][0-9A-Fa-f]*\\)".*/\\1/p' "$PASSWALL_SCRIPT" | head -n 1)"
+	case "$MARK" in 0x[0-9A-Fa-f]*) return 0 ;; *) MARK=""; return 1 ;; esac
+}
+
+check_passwall_rules() {
+	local mangle_output mangle_chain ip_rules ip_routes
+	command -v iptables >/dev/null 2>&1 || return 1
+	command -v ip >/dev/null 2>&1 || return 1
+	mangle_output="$(iptables -t mangle -S OUTPUT 2>/dev/null || true)"
+	mangle_chain="$(iptables -t mangle -S PSW_OUTPUT 2>/dev/null || true)"
+	printf '%s\n' "$mangle_output" | grep -Eq -- '(-j|--jump)[[:space:]]+PSW_OUTPUT' || return 1
+	printf '%s\n' "$mangle_chain" | grep -Eq -- '(-j|--jump)[[:space:]]+PSW_RULE' || return 1
+
+	if [ "$TCP_WAY" = "redirect" ]; then
+		local nat_output nat_chain
+		nat_output="$(iptables -t nat -S OUTPUT 2>/dev/null || true)"
+		nat_chain="$(iptables -t nat -S PSW_OUTPUT 2>/dev/null || true)"
+		printf '%s\n' "$nat_output" | grep -Eq -- '(-j|--jump)[[:space:]]+PSW_OUTPUT' || return 1
+		printf '%s\n' "$nat_chain" | grep -Eq -- '(-j|--jump)[[:space:]]+REDIRECT' || return 1
+	elif [ "$TCP_WAY" = "tproxy" ]; then
+		printf '%s\n' "$mangle_chain" | grep -Eq -- '(-j|--jump)[[:space:]]+PSW_RULE' || return 1
+	else
+		return 1
+	fi
+
+	ip_rules="$(ip rule show 2>/dev/null || true)"
+	printf '%s\n' "$ip_rules" | grep -F "fwmark $MARK" | grep -Eq '(lookup|table)[[:space:]]+999' || return 1
+	ip_routes="$(ip route show table 999 2>/dev/null || true)"
+	printf '%s\n' "$ip_routes" | grep -Eq 'local .*dev lo' || return 1
+}
+
+probe_as_kresd() {
+	local command="$1"
+	su -s /bin/sh -c "$command" kresd 2>/dev/null
+}
+
+probe_passwall_path() {
+	local output probe_name
+	command -v kdig >/dev/null 2>&1 || return 1
+	command -v su >/dev/null 2>&1 || return 1
+
+	# Verify both upstream transports to a root server while the nft guard
+	# permits only PassWall-marked packets from the kresd UID.
+	output="$(probe_as_kresd "kdig -4 @$ROOT_SERVER . NS +time=3 +retry=0 +noall +comments +answer")" || return 1
+	printf '%s\n' "$output" | grep -q 'status: NOERROR' || return 1
+	printf '%s\n' "$output" | grep -q 'ANSWER SECTION' || return 1
+
+	output="$(probe_as_kresd "kdig -4 +tcp @$ROOT_SERVER . NS +time=3 +retry=0 +noall +comments +answer")" || return 1
+	printf '%s\n' "$output" | grep -q 'status: NOERROR' || return 1
+	printf '%s\n' "$output" | grep -q 'ANSWER SECTION' || return 1
+
+	# A unique name forces a cache miss and proves the real resolver can walk
+	# root -> TLD -> authoritative servers through the guarded PassWall path.
+	probe_name="knot-resolver-probe-$(date +%s)-$$.iana.org."
+	output="$(probe_as_kresd "kdig -4 @127.0.0.1 -p 5703 $probe_name A +time=8 +retry=0 +noall +comments +authority")" || return 1
+	printf '%s\n' "$output" | grep -Eq 'status: (NOERROR|NXDOMAIN)' || return 1
+	printf '%s\n' "$output" | grep -q 'AUTHORITY SECTION' || return 1
+}
+
+cycle() {
+	local reason=""
+	CONFIGURED=""
+	ACTIVE=""
+	MARK=""
+
+	read_passwall_values
+	if [ "$ENABLED" != "1" ]; then reason="passwall_disabled"
+	elif [ -z "$CONFIGURED" ]; then reason="no_selected_node"
+	elif [ "$ACTIVE" != "$CONFIGURED" ]; then reason="selected_node_transition"
+	elif [ "$LOCALHOST_PROXY" != "1" ]; then reason="passwall_localhost_proxy_disabled"
+	elif [ "$TCP_MODE" = "disable" ]; then reason="passwall_tcp_proxy_disabled"
+	elif [ "$UDP_MODE" = "disable" ]; then reason="passwall_udp_proxy_disabled"
+	elif ! read_passwall_mark; then reason="passwall_mark_unavailable"
+	elif ! check_passwall_rules; then reason="passwall_output_route_not_ready"
+	fi
+
+	if [ -n "$reason" ]; then
+		block_all || return 1
+		write_state "blocked" "$reason" "$CONFIGURED" "$ACTIVE" "$MARK"
+		return 0
+	fi
+
+	# Open only the marked path, never an unmarked WAN fallback.
+	allow_only_marked "$MARK" || {
+		block_all || return 1
+		write_state "blocked" "nft_guard_update_failed" "$CONFIGURED" "$ACTIVE" "$MARK"
+		return 0
+	}
+
+	if ! probe_passwall_path; then
+		block_all || return 1
+		write_state "blocked" "passwall_recursive_probe_failed" "$CONFIGURED" "$ACTIVE" "$MARK"
+		return 0
+	fi
+
+	# Re-read the selected node after the probes to detect a concurrent switch.
+	read_passwall_values
+	if [ "$ENABLED" != "1" ] || [ -z "$CONFIGURED" ] || [ "$ACTIVE" != "$CONFIGURED" ]; then
+		block_all || return 1
+		write_state "blocked" "passwall_node_changed_during_probe" "$CONFIGURED" "$ACTIVE" "$MARK"
+		return 0
+	fi
+	write_state "ready" "passwall_marked_recursive_path_verified" "$CONFIGURED" "$ACTIVE" "$MARK"
+	return 0
+}
+
+case "${1:-}" in
+	--init|--block)
+		block_all
+		write_state "blocked" "initial_fail_closed" "" "" ""
+		exit $?
+		;;
+	--once)
+		cycle
+		exit $?
+		;;
+esac
+
+block_all || exit 1
+write_state "blocked" "guard_started_fail_closed" "" "" ""
+while :; do
+	cycle || {
+		block_all >/dev/null 2>&1 || true
+		write_state "blocked" "guard_internal_error" "" "" ""
+	}
+	sleep 5
+done
