@@ -2,7 +2,7 @@ name: OpenWrt 24.10.8 x86_64 IPK
 
 on:
   push:
-    branches: [ "main", "feature/full-spec-implementation" ]
+    branches: [ "main", "feature/full-spec-implementation", "feature/complete-dns-backend" ]
     paths:
       - "package/**"
       - "root/**"
@@ -60,6 +60,11 @@ jobs:
             echo "ERROR: optional knot-resolver dnstap is still enabled"
             exit 1
           fi
+
+      - name: Validate shell scripts
+        run: |
+          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/diagnose"
+          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/init.d/knot-resolver"
 
       - name: Compile LuCI package
         run: |
