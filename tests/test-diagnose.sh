@@ -49,7 +49,7 @@ echo "diagnostic backend test: PASS"
 
 RPC="$ROOT/package/luci-app-knot-resolver/root/usr/libexec/rpcd/knot-resolver"
 METHODS="$(sh "$RPC" list)"
-python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert {"diagnose","probe_local","passwall_status","socks5_status","probe_socks5_udp"}.issubset(d)' "$METHODS"
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert {"diagnose","probe_local","passwall_status","socks5_status","probe_socks5_udp","probe_passwall_udp"}.issubset(d)' "$METHODS"
 if printf '%s' '{"unsafe":"value"}' | sh "$RPC" call probe_local >/dev/null 2>&1; then
   echo "rpcd plugin accepted unexpected arguments" >&2
   exit 1
@@ -62,7 +62,7 @@ sed -e "s|/etc/config/passwall|$TMP/passwall-config|g" \
     -e "s|/tmp/etc/passwall/var|$TMP/passwall-var|g" \
     -e "s|/usr/libexec/knot-resolver/socks5-udp-probe|$TMP/socks5-udp-probe|g" "$RPC" > "$RPC_TEST"
 : > "$TMP/passwall-config"
-printf "ACL_GLOBAL_node='cfg123'\n" > "$TMP/passwall-var"
+printf "ACL_GLOBAL_node='cfg123'\nGLOBAL_SOCKS_server='127.0.0.1:1070'\n" > "$TMP/passwall-var"
 PW_STATUS="$(printf '{}' | PATH="$TMP/bin:$PATH" sh "$RPC_TEST" call passwall_status)"
 python3 -c '
 import json,sys
@@ -72,8 +72,9 @@ assert d["enabled"] is True
 assert d["configured_node"] == "cfg123"
 assert d["active_node"] == "cfg123"
 assert d["sync_state"] == "synced"
+assert d["socks_server"] == "127.0.0.1:1070"
 ' "$PW_STATUS"
-printf "ACL_GLOBAL_node='cfg456'\n" > "$TMP/passwall-var"
+printf "ACL_GLOBAL_node='cfg456'\nGLOBAL_SOCKS_server='127.0.0.1:1070'\n" > "$TMP/passwall-var"
 PW_STATUS="$(printf '{}' | PATH="$TMP/bin:$PATH" sh "$RPC_TEST" call passwall_status)"
 python3 -c 'import json,sys; assert json.loads(sys.argv[1])["sync_state"] == "mismatch"' "$PW_STATUS"
 echo "PassWall selected-node status test: PASS"
@@ -81,7 +82,7 @@ echo "PassWall selected-node status test: PASS"
 # SOCKS credentials are passed through the protected environment, not argv.
 cat > "$TMP/socks5-udp-probe" <<'MOCK'
 #!/bin/sh
-[ "$1" = "192.0.2.10" ] && [ "$2" = "1080" ] && [ "$3" = "www.iana.org" ] && [ "$4" = "5" ]
+{ [ "$1" = "192.0.2.10" ] && [ "$2" = "1080" ] || [ "$1" = "127.0.0.1" ] && [ "$2" = "1070" ]; } && [ "$3" = "www.iana.org" ] && [ "$4" = "5" ]
 [ "$KNOT_SOCKS_USERNAME" = "test-user" ] && [ "$KNOT_SOCKS_PASSWORD" = "test-pass" ]
 MOCK
 chmod 0755 "$TMP/socks5-udp-probe"
@@ -94,7 +95,9 @@ assert "password" not in d and "username" not in d
 ' "$SOCKS_STATUS"
 SOCKS_PROBE="$(printf '{}' | PATH="$TMP/bin:$PATH" sh "$RPC_TEST" call probe_socks5_udp)"
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["udp_associate"] == "passed" and d["recursive_dns"] == "passed"' "$SOCKS_PROBE"
-echo "SOCKS5 RPC probe interface test: PASS"
+PASSWALL_PROBE="$(printf '{}' | PATH="$TMP/bin:$PATH" sh "$RPC_TEST" call probe_passwall_udp)"
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["udp_associate"] == "passed" and d["recursive_dns"] == "passed"' "$PASSWALL_PROBE"
+echo "SOCKS5 and PassWall UDP RPC probe interface tests: PASS"
 
 # Resolver configuration contract: one listener, iterative recursion, no
 # duplicated procd -a listener, and official OpenWrt root-hints path.
