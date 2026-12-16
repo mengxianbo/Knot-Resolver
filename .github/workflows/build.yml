@@ -43,8 +43,6 @@ jobs:
       - name: Prepare feeds and package
         run: |
           cd sdk
-          # LuCI's lucihttp ucode binding needs ucode headers from the OpenWrt base feed.
-          # The SDK tarball does not contain that feed's source packages by default.
           ./scripts/feeds update base luci packages
           ./scripts/feeds install -a
           ./scripts/feeds install ucode libucode
@@ -55,15 +53,14 @@ jobs:
           chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-collector
           chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-ringbuffer
           make defconfig
-
           # Enable the official Knot Resolver dnstap module for real query/answer telemetry.
-          # Its declared protobuf-c/host build dependency is built by the OpenWrt package system.
+          # The official package declares protobuf-c/host as its build dependency.
           sed -i '/^CONFIG_PACKAGE_knot-resolver_dnstap=/d; /^# CONFIG_PACKAGE_knot-resolver_dnstap is not set$/d' .config
           echo 'CONFIG_PACKAGE_knot-resolver_dnstap=y' >> .config
           make defconfig
-          grep -q '^CONFIG_PACKAGE_knot-resolver_dnstap=y
+          grep -q '^CONFIG_PACKAGE_knot-resolver_dnstap=y$' .config
 
-      - name: Validate shell scripts
+      - name: Validate shell scripts and UI
         run: |
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/diagnose"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-collector"
@@ -73,14 +70,15 @@ jobs:
           luac5.1 -p "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/socks5-udp-probe"
           cd "$GITHUB_WORKSPACE"
           python3 tests/test-socks5-udp-probe.py
-          sh "$GITHUB_WORKSPACE/tests/test-diagnose.sh"
-          sh "$GITHUB_WORKSPACE/tests/test-dnstap-ringbuffer.sh"
-          python3 -m json.tool "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/share/luci/menu.d/luci-app-knot-resolver.json" > /dev/null
-          node --check "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/overview.js"
-          node --check "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/settings.js"
-          node --check "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/queries.js"
+          sh tests/test-diagnose.sh
+          sh tests/test-dnstap-ringbuffer.sh
+          python3 -m json.tool package/luci-app-knot-resolver/root/usr/share/luci/menu.d/luci-app-knot-resolver.json > /dev/null
+          python3 -m json.tool package/luci-app-knot-resolver/root/usr/share/rpcd/acl.d/luci-app-knot-resolver.json > /dev/null
+          node --check package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/overview.js
+          node --check package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/settings.js
+          node --check package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/queries.js
 
-      - name: Compile LuCI package
+      - name: Compile LuCI package and runtime dependencies
         run: |
           cd sdk
           make package/luci-app-knot-resolver/compile V=s
@@ -88,46 +86,14 @@ jobs:
       - name: Collect IPK
         run: |
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          find sdk/bin/packages -type f -name 'luci-app-knot-resolver*.ipk' -exec cp -v {} "$GITHUB_WORKSPACE/dist/" \;
-          test -n "$(find "$GITHUB_WORKSPACE/dist" -name '*.ipk' -print -quit)"
+          find sdk/bin/packages -type f \( -name 'luci-app-knot-resolver*.ipk' -o -name 'dnstap*.ipk' \) -exec cp -v {} "$GITHUB_WORKSPACE/dist/" \;
+          test -n "$(find "$GITHUB_WORKSPACE/dist" -name 'luci-app-knot-resolver*.ipk' -print -quit)"
+          test -n "$(find "$GITHUB_WORKSPACE/dist" -name 'dnstap*.ipk' -print -quit)"
 
-      - name: Upload IPK artifact
+      - name: Upload IPK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: luci-app-knot-resolver-openwrt-24.10.8-x86_64
-          path: dist/*.ipk
-          if-no-files-found: error
-          retention-days: 30
- .config
-
-      - name: Validate shell scripts
-        run: |
-          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/diagnose"
-          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/init.d/knot-resolver"
-          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/rpcd/knot-resolver"
-          luac5.1 -p "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/socks5-udp-probe"
-          cd "$GITHUB_WORKSPACE"
-          python3 tests/test-socks5-udp-probe.py
-          sh "$GITHUB_WORKSPACE/tests/test-diagnose.sh"
-          python3 -m json.tool "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/share/luci/menu.d/luci-app-knot-resolver.json" > /dev/null
-          node --check "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/overview.js"
-          node --check "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/settings.js"
-
-      - name: Compile LuCI package
-        run: |
-          cd sdk
-          make package/luci-app-knot-resolver/compile V=s
-
-      - name: Collect IPK
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/dist"
-          find sdk/bin/packages -type f -name 'luci-app-knot-resolver*.ipk' -exec cp -v {} "$GITHUB_WORKSPACE/dist/" \;
-          test -n "$(find "$GITHUB_WORKSPACE/dist" -name '*.ipk' -print -quit)"
-
-      - name: Upload IPK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: luci-app-knot-resolver-openwrt-24.10.8-x86_64
+          name: knot-resolver-openwrt-24.10.8-x86_64
           path: dist/*.ipk
           if-no-files-found: error
           retention-days: 30
