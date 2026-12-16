@@ -61,7 +61,7 @@ threading.Thread(target=udp_relay, daemon=True).start()
 threading.Thread(target=socks_server, daemon=True).start()
 run = subprocess.run(
     ["lua5.1", "package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/socks5-udp-probe",
-     "127.0.0.1", str(tcp_port), "", "", "www.iana.org", "3"],
+     "127.0.0.1", str(tcp_port), "www.iana.org", "3"],
     text=True, capture_output=True, timeout=8
 )
 tcp.close()
