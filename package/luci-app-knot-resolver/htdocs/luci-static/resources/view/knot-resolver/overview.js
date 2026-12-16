@@ -43,14 +43,14 @@ return view.extend({
 		return Promise.all([
 			callDiagnose().catch(function(err) { return { error: String(err) }; }),
 			callProbe().catch(function(err) { return { error: String(err) }; }),
-			callPasswall().catch(function(err) { return { error: String(err), sync_state: 'unavailable' }; })
+			callPasswall().catch(function(err) { return { error: String(err), sync_state: 'unavailable' }; }),\n\t\t\tcallSocksStatus().catch(function(err) { return { error: String(err), enabled: false }; })
 		]);
 	},
 
 	render: function(data) {
 		var d = data[0] || {};
 		var p = data[1] || {};
-		var pw = data[2] || {};
+		var pw = data[2] || {};\n\t\tvar socks = data[3] || {};
 		var features = d.features || {};
 		var telemetry = d.telemetry || {};
 		var ready = d.release_ready === true;
@@ -65,7 +65,7 @@ return view.extend({
 			statusRow('国内加密 DNS', text(features.domestic_doh), 'DoH / DoT 后端尚未接入'),
 			statusRow('PassWall 当前节点', text(pw.configured_node, '未选择'), '运行时节点：' + text(pw.active_node, '未检测') + '；同步状态：' + text(pw.sync_state, '未知')),
 			statusRow('PassWall 迭代递归', text(features.passwall_iterative_egress), '递归出口绑定与探测尚未接入'),
-			statusRow('SOCKS5 备用线路', text(features.socks5_standby), 'UDP ASSOCIATE 尚未接入'),
+			statusRow('SOCKS5 备用线路', socks.enabled ? '已配置' : '未启用', text(socks.host, '未填写') + ':' + text(socks.port, '1080') + '；真实 UDP 探测需手动执行'),\n\t\t\tstatusRow('SOCKS5 UDP ASSOCIATE', text(features.socks5_udp_associate), '支持独立真实探测；尚未接入递归流量自动接管'),
 			statusRow('出口防回环', text(features.egress_loop_prevention), '需要设备级路由与抓包验收')
 		];
 		var root = E('div', { 'class': 'cbi-map' }, [
@@ -76,7 +76,7 @@ return view.extend({
 				]),
 				E('div', { 'class': 'cbi-button cbi-button-action', 'style': 'pointer-events:none;opacity:0.85' }, ready ? '验收通过' : '开发中 · 未达到发布条件')
 			]),
-			E('div', { 'class': 'alert-message ' + (ready ? 'success' : 'warning') }, warning),
+			E('div', { 'class': 'alert-message ' + (ready ? 'success' : 'warning') }, warning),\n\t\t\tE('div', { 'style': 'margin:12px 0' }, [ E('button', { 'class': 'btn cbi-button cbi-button-action', 'click': ui.createHandlerFn(this, function() { return callSocksProbe().then(function(result) { ui.addNotification(null, E('p', {}, result.udp_associate === 'passed' ? 'SOCKS5 UDP ASSOCIATE 与真实递归 DNS 探测通过。' : 'SOCKS5 UDP 探测未通过：' + text(result.reason, '未知原因')), 'info'); }).catch(function(err) { ui.addNotification(null, E('p', {}, 'SOCKS5 UDP 探测调用失败：' + String(err)), 'error'); }); }) }, '测试 SOCKS5 UDP 递归能力') ]),
 			E('div', { 'style': 'display:flex;gap:12px;flex-wrap:wrap;margin:16px 0' }, [
 				metric('服务状态', processState, '配置开关：' + text(d.enabled)),
 				metric('本地 UDP', udpState, '监听端口 5703'),
