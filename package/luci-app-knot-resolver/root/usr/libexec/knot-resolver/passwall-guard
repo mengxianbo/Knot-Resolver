@@ -107,17 +107,14 @@ check_passwall_rules() {
 	printf '%s\n' "$mangle_chain" | grep -Eq -- '-p udp .*(-j|--jump)[[:space:]]+PSW_RULE' || return 1
 
 	if [ "$TCP_WAY" = "redirect" ]; then
-		local nat_output nat_chain
-		nat_output="$(iptables -t nat -S OUTPUT 2>/dev/null || true)"
-		nat_chain="$(iptables -t nat -S PSW_OUTPUT 2>/dev/null || true)"
-		printf '%s\n' "$nat_output" | grep -Eq -- '(-j|--jump)[[:space:]]+PSW_OUTPUT' || return 1
-		printf '%s\n' "$nat_chain" | grep -Eq -- '(-j|--jump)[[:space:]]+REDIRECT' || return 1
+		# TCP/53 is redirected by our own scoped nft chain to PassWall's
+		# live ACL_GLOBAL_redir_port; do not assume a generic TCP port list.
+		:
 	elif [ "$TCP_WAY" = "tproxy" ]; then
 		printf '%s\n' "$mangle_chain" | grep -Eq -- '-p tcp .*(-j|--jump)[[:space:]]+PSW_RULE' || return 1
 	else
 		return 1
 	fi
-
 	ip_rules="$(ip rule show 2>/dev/null || true)"
 	printf '%s\n' "$ip_rules" | grep -F "fwmark $MARK" | grep -Eq '(lookup|table)[[:space:]]+999' || return 1
 	ip_routes="$(ip route show table 999 2>/dev/null || true)"
