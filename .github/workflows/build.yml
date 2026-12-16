@@ -50,6 +50,7 @@ jobs:
           ./scripts/feeds install ucode libucode
           mkdir -p package/luci-app-knot-resolver
           cp -a "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/." package/luci-app-knot-resolver/
+          chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/rpcd/knot-resolver
           make defconfig
 
           # The SDK's knot-resolver feed package enables optional dnstap by default.
@@ -66,6 +67,7 @@ jobs:
         run: |
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/diagnose"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/init.d/knot-resolver"
+          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/rpcd/knot-resolver"
           sh "$GITHUB_WORKSPACE/tests/test-diagnose.sh"
 
       - name: Compile LuCI package
