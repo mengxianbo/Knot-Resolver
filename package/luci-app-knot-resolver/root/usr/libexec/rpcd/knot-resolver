@@ -45,6 +45,9 @@ socks5_status() {
 	host="$(uci -q get knot-resolver.standby.host 2>/dev/null || true)"
 	port="$(uci -q get knot-resolver.standby.port 2>/dev/null || echo 1080)"
 	domain="$(uci -q get knot-resolver.standby.probe_domain 2>/dev/null || echo www.iana.org)"
+	case "$host" in *[!0-9.]* ) host="" ;; esac
+	case "$port" in *[!0-9]* ) port="1080" ;; esac
+	case "$domain" in *[!A-Za-z0-9.-]* ) domain="" ;; esac
 	[ "$enabled" = "1" ] || enabled="false"
 	[ "$enabled" = "false" ] || enabled="true"
 	printf '{"enabled":%s,"host":"%s","port":"%s","probe_domain":"%s","udp_probe":"not_run"}\\n' \\
