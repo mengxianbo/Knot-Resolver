@@ -14,16 +14,19 @@ passwall_status() {
 	configured="$(uci -q get 'passwall.@global[0].node' 2>/dev/null || true)"
 	enabled="$(uci -q get 'passwall.@global[0].enabled' 2>/dev/null || echo 0)"
 	active=""
+	passwall_socks=""
 	cache="/tmp/etc/passwall/var"
 
 	# PassWall sets ACL_GLOBAL_node only after its selected global node is started.
 	# Read the scalar marker; never source or eval this runtime cache.
 	if [ -r "$cache" ]; then
 		active="$(sed -n "s/^ACL_GLOBAL_node='\\([A-Za-z0-9_-][A-Za-z0-9_-]*\\)'$/\\1/p" "$cache" | tail -n 1)"
+		passwall_socks="$(sed -n "s/^GLOBAL_SOCKS_server='\\([0-9.]*\\):\\([0-9][0-9]*\\)'$/\\1:\\2/p" "$cache" | tail -n 1)"
 	fi
 
 	case "$configured" in *[!A-Za-z0-9_-]*|'') configured="" ;; esac
 	case "$active" in *[!A-Za-z0-9_-]*|'') active="" ;; esac
+	case "$passwall_socks" in *[!0-9.:]*|'') passwall_socks="" ;; esac
 
 	state="pending"
 	if [ "$enabled" != "1" ]; then
@@ -34,8 +37,8 @@ passwall_status() {
 		state="mismatch"
 	fi
 
-	printf '{"installed":true,"enabled":%s,"configured_node":"%s","active_node":"%s","sync_state":"%s"}\n' \
-		"$([ "$enabled" = "1" ] && echo true || echo false)" "$configured" "$active" "$state"
+	printf '{"installed":true,"enabled":%s,"configured_node":"%s","active_node":"%s","socks_server":"%s","sync_state":"%s"}\n' \
+		"$([ "$enabled" = "1" ] && echo true || echo false)" "$configured" "$active" "$passwall_socks" "$state"
 }
 
 socks5_status() {
@@ -51,6 +54,32 @@ socks5_status() {
 	[ "$enabled" = "false" ] || enabled="true"
 	printf '{"enabled":%s,"host":"%s","port":"%s","probe_domain":"%s","udp_probe":"not_run"}\n' \
 		"$enabled" "$host" "$port" "$domain"
+}
+
+probe_passwall_udp() {
+	local cache socks host port
+	cache="/tmp/etc/passwall/var"
+	[ -r "$cache" ] || {
+		printf '%s\n' '{"udp_associate":"unavailable","reason":"passwall_runtime_cache_missing"}'
+		return 0
+	}
+	socks="$(sed -n "s/^GLOBAL_SOCKS_server='\\([0-9.]*\\):\\([0-9][0-9]*\\)'$/\\1:\\2/p" "$cache" | tail -n 1)"
+	case "$socks" in *[!0-9.:]*|'') socks="" ;; esac
+	[ -n "$socks" ] || {
+		printf '%s\n' '{"udp_associate":"unavailable","reason":"passwall_global_socks_not_running"}'
+		return 0
+	}
+	host="$(printf '%s' "$socks" | cut -d: -f1)"
+	port="$(printf '%s' "$socks" | cut -d: -f2)"
+	[ -x "$SOCKS_PROBE" ] || {
+		printf '%s\n' '{"udp_associate":"unavailable","reason":"probe_helper_missing"}'
+		return 0
+	}
+	if "$SOCKS_PROBE" "$host" "$port" "www.iana.org" 5 >/dev/null 2>&1; then
+		printf '%s\n' '{"udp_associate":"passed","recursive_dns":"passed","reason":"passwall_selected_node_udp_probe_succeeded"}'
+	else
+		printf '%s\n' '{"udp_associate":"failed","recursive_dns":"failed","reason":"passwall_selected_node_udp_probe_failed"}'
+	fi
 }
 
 probe_socks5_udp() {
@@ -80,7 +109,7 @@ probe_socks5_udp() {
 
 case "${1:-}" in
   list)
-    printf '%s\n' '{"diagnose":{},"probe_local":{},"passwall_status":{},"socks5_status":{},"probe_socks5_udp":{}}'
+    printf '%s\n' '{"diagnose":{},"probe_local":{},"passwall_status":{},"socks5_status":{},"probe_socks5_udp":{},"probe_passwall_udp":{}}'
     exit 0
     ;;
   call)
@@ -102,6 +131,9 @@ case "${1:-}" in
         ;;
       probe_socks5_udp)
         probe_socks5_udp
+        ;;
+      probe_passwall_udp)
+        probe_passwall_udp
         ;;
       probe_local)
         [ -x "$DIAGNOSE" ] || {
