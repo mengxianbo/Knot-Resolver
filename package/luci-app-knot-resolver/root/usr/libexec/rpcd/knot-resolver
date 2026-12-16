@@ -1,0 +1,58 @@
+#!/bin/sh
+# rpcd executable plugin: fixed, read-only methods only.
+# No browser-supplied command, path, UCI key, or shell fragment is executed.
+set -eu
+
+DIAGNOSE="/usr/libexec/knot-resolver/diagnose"
+
+case "${1:-}" in
+  list)
+    printf '%s\n' '{"diagnose":{},"probe_local":{}}'
+    exit 0
+    ;;
+  call)
+    method="${2:-}"
+    # rpcd passes JSON arguments on stdin. These methods intentionally accept none.
+    input="$(cat)"
+    case "$input" in
+      ""|"{}") ;;
+      *) printf '%s\n' '{"error":"invalid_arguments"}'; exit 1 ;;
+    esac
+    case "$method" in
+      diagnose)
+        exec "$DIAGNOSE"
+        ;;
+      probe_local)
+        [ -x "$DIAGNOSE" ] || {
+          printf '%s\n' '{"error":"diagnostic_backend_missing"}'
+          exit 1
+        }
+        # Report local listener probes independently. kdig is optional; absence
+        # is explicitly "unavailable", never treated as a successful DNS test.
+        udp="unavailable"
+        tcp="unavailable"
+        if command -v kdig >/dev/null 2>&1; then
+          if kdig -4 @127.0.0.1 -p 5703 example.com A +time=2 +retry=0 +short 2>/dev/null | grep -q '[0-9]'; then
+            udp="passed"
+          else
+            udp="failed"
+          fi
+          if kdig -4 @127.0.0.1 -p 5703 example.com A +tcp +time=2 +retry=0 +short 2>/dev/null | grep -q '[0-9]'; then
+            tcp="passed"
+          else
+            tcp="failed"
+          fi
+        fi
+        printf '{"udp_query":"%s","tcp_query":"%s","probe_tool":"%s"}\n' \
+          "$udp" "$tcp" "$(command -v kdig 2>/dev/null || echo unavailable)"
+        ;;
+      *)
+        printf '%s\n' '{"error":"method_not_found"}'
+        exit 1
+        ;;
+    esac
+    ;;
+  *)
+    exit 1
+    ;;
+esac
