@@ -33,6 +33,21 @@ var callPasswallProbe = rpc.declare({
 	method: 'probe_passwall_udp'
 });
 
+var callServiceStart = rpc.declare({
+	object: 'knot-resolver',
+	method: 'service_start'
+});
+
+var callServiceStop = rpc.declare({
+	object: 'knot-resolver',
+	method: 'service_stop'
+});
+
+var callServiceRestart = rpc.declare({
+	object: 'knot-resolver',
+	method: 'service_restart'
+});
+
 function text(value, fallback) {
 	return value === undefined || value === null || value === '' ? (fallback || '未知') : String(value);
 }
@@ -102,6 +117,28 @@ return view.extend({
 			})
 		}, '测试 PassWall 当前节点 UDP');
 
+		function serviceButton(label, action) {
+			return E('button', {
+				'class': 'btn cbi-button cbi-button-action',
+				'click': ui.createHandlerFn(this, function() {
+					return action().then(function(result) {
+						var ok = result && result.exit_code === 0;
+						ui.addNotification(null, E('p', {}, ok ? (label + '已执行') : (label + '失败，退出码：' + text(result && result.exit_code, '未知'))), ok ? 'info' : 'error');
+						if (ok)
+							window.setTimeout(function() { window.location.reload(); }, 900);
+					}).catch(function(err) {
+						ui.addNotification(null, E('p', {}, label + '调用失败：' + String(err)), 'error');
+					});
+				})
+			}, label);
+		}
+
+		var controlButtons = [
+			serviceButton('启动服务', callServiceStart),
+			serviceButton('停止服务', callServiceStop),
+			serviceButton('重启服务', callServiceRestart)
+		];
+
 		var probeButton = E('button', {
 			'class': 'btn cbi-button cbi-button-action',
 			'click': ui.createHandlerFn(this, function() {
@@ -114,7 +151,7 @@ return view.extend({
 					ui.addNotification(null, E('p', {}, 'SOCKS5 UDP 探测调用失败：' + String(err)), 'error');
 				});
 			})
-		}, '测试 SOCKS5 UDP 递归能力');
+		}, '测试 SOCKS5 UDP 根 DNS');
 
 		return E('div', { 'class': 'cbi-map' }, [
 			E('div', { 'style': 'display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:18px' }, [
@@ -125,7 +162,7 @@ return view.extend({
 				E('div', { 'class': 'cbi-button cbi-button-action', 'style': 'pointer-events:none;opacity:0.85' }, ready ? '验收通过' : '开发中 · 未达到发布条件')
 			]),
 			E('div', { 'class': 'alert-message ' + (ready ? 'success' : 'warning') }, warning),
-			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;margin:12px 0' }, [ probeButton, passwallProbeButton ]),
+			E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;margin:12px 0' }, controlButtons.concat([ probeButton, passwallProbeButton ])),
 			E('div', { 'style': 'display:flex;gap:12px;flex-wrap:wrap;margin:16px 0' }, [
 				metric('服务状态', processState, '配置开关：' + text(d.enabled)),
 				metric('本地 UDP', udpState, '监听端口 5703'),
