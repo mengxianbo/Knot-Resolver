@@ -1,0 +1,39 @@
+#!/bin/sh
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+mkdir -p "$TMP/bin"
+
+cat > "$TMP/bin/pidof" <<'MOCK'
+#!/bin/sh
+[ "$1" = "kresd" ] && printf '1234\n'
+MOCK
+cat > "$TMP/bin/ss" <<'MOCK'
+#!/bin/sh
+cat <<'SOCKETS'
+udp UNCONN 0 0 127.0.0.1:5703 0.0.0.0:*
+tcp LISTEN 0 128 127.0.0.1:5703 0.0.0.0:*
+SOCKETS
+MOCK
+cat > "$TMP/bin/uci" <<'MOCK'
+#!/bin/sh
+printf '1\n'
+MOCK
+chmod +x "$TMP/bin/"*
+
+OUTPUT="$(PATH="$TMP/bin:$PATH" sh "$ROOT/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/diagnose")"
+python3 -c '
+import json, sys
+data = json.loads(sys.argv[1])
+assert data["enabled"] is True
+assert data["process_running"] is True
+assert data["udp_socket"] is True
+assert data["tcp_socket"] is True
+assert data["features"]["domestic_doh"] == "not_implemented"
+assert data["telemetry"]["available"] is False
+assert data["release_ready"] is False
+' "$OUTPUT"
+
+echo "diagnostic backend test: PASS"
