@@ -48,8 +48,12 @@ printf '"socket_inspection":"%s",' "$LISTENER_TOOL"
 printf '"features":{'
 printf '"domestic_doh":"not_implemented",'
 printf '"passwall_iterative_egress":"not_implemented",'
-printf '"socks5_standby":"not_implemented",'
-printf '"socks5_udp_associate":"not_implemented",'
+printf '"socks5_standby":"configuration_only",'
+if [ -x /usr/libexec/knot-resolver/socks5-udp-probe ]; then
+	printf '"socks5_udp_associate":"manual_probe_available",'
+else
+	printf '"socks5_udp_associate":"not_implemented",'
+fi
 printf '"egress_loop_prevention":"not_implemented",'
 printf '"passwall_node_sync":"not_implemented",'
 printf '"domain_classification":"not_implemented",'
