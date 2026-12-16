@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: knot-resolver-openwrt-build
+  group: knot-resolver-openwrt-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
