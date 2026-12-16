@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+RUN_DIR="/var/run/knot-resolver"
+LOG_DIR="/var/log/knot-resolver"
+SOCKET="$RUN_DIR/dnstap.sock"
+
+mkdir -p "$RUN_DIR" "$LOG_DIR"
+chown kresd:kresd "$RUN_DIR" "$LOG_DIR"
+chmod 0750 "$RUN_DIR" "$LOG_DIR"
+
+# The dnstap CLI creates and owns the Unix socket. JSON output is line-oriented;
+# the downstream ring buffer bounds retention and keeps real wire-message text.
+exec /usr/bin/dnstap -u "$SOCKET" -j 2>>"$LOG_DIR/dnstap.err" | /usr/libexec/knot-resolver/dnstap-ringbuffer
