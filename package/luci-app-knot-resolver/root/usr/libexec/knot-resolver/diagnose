@@ -5,15 +5,21 @@ set -eu
 
 SERVICE="knot-resolver"
 PORT="5703"
+EVENT_FILE="/var/log/knot-resolver/events.jsonl"
 PID=""
 PROCESS="false"
 UDP_LISTEN="unknown"
 TCP_LISTEN="unknown"
 LISTENER_TOOL="none"
+DNSTAP_READY="false"
+EVENT_RECORDS=0
 
 if command -v pidof >/dev/null 2>&1; then
 	PID="$(pidof kresd 2>/dev/null || true)"
 	[ -n "$PID" ] && PROCESS="true"
+	if pidof dnstap >/dev/null 2>&1 && grep -Fq "/var/run/knot-resolver/dnstap.sock" /proc/net/unix 2>/dev/null; then
+		DNSTAP_READY="true"
+	fi
 fi
 
 if command -v ss >/dev/null 2>&1; then
@@ -34,6 +40,11 @@ fi
 ENABLED="$(uci -q get knot-resolver.main.enabled 2>/dev/null || echo 0)"
 [ "$ENABLED" = "1" ] || ENABLED="false"
 [ "$ENABLED" = "false" ] || ENABLED="true"
+
+if [ -r "$EVENT_FILE" ]; then
+	EVENT_RECORDS="$(wc -l < "$EVENT_FILE" | tr -d ' ')"
+	case "$EVENT_RECORDS" in ''|*[!0-9]*) EVENT_RECORDS=0 ;; esac
+fi
 
 printf '{'
 printf '"service":"%s",' "$SERVICE"
@@ -58,11 +69,11 @@ printf '"egress_loop_prevention":"not_implemented",'
 printf '"passwall_node_sync":"not_implemented",'
 printf '"domain_classification":"not_implemented",'
 printf '"rule_updates":"not_implemented",'
-printf '"query_telemetry":"not_implemented",'
+[ "$DNSTAP_READY" = "true" ] && printf '"query_telemetry":"available",' || printf '"query_telemetry":"not_ready",'
 printf '"cache_management":"not_implemented",'
 printf '"health_failover":"not_implemented",'
 printf '"diagnostic_log_api":"not_implemented"'
 printf '},'
-printf '"telemetry":{"available":false,"records":0,"reason":"query event collector is not installed"},'
+printf '"telemetry":{"available":%s,"records":%s},' "$DNSTAP_READY" "$EVENT_RECORDS"
 printf '"release_ready":false'
 printf '}\n'
