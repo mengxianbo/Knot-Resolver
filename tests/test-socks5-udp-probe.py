@@ -90,6 +90,6 @@ run = subprocess.run(
 tcp.close()
 udp.close()
 assert run.returncode == 0, (run.stdout, run.stderr)
-assert "udp_associate=true root_dns_udp=true recursive_dns=not_proven" in run.stdout, run.stdout
+assert "udp_associate=true iterative_recursion_udp=true hops=3" in run.stdout, run.stdout
 assert not errors, errors
 print("SOCKS5 UDP ASSOCIATE probe test: PASS")
