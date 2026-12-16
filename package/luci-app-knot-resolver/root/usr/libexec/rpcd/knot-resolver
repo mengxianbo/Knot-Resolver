@@ -4,6 +4,7 @@ set -eu
 
 DIAGNOSE="/usr/libexec/knot-resolver/diagnose"
 SOCKS_PROBE="/usr/libexec/knot-resolver/socks5-udp-probe"
+EVENT_FILE="/var/log/knot-resolver/events.jsonl"
 
 passwall_status() {
 	if [ ! -r /etc/config/passwall ] || ! command -v uci >/dev/null 2>&1; then
@@ -39,6 +40,24 @@ passwall_status() {
 
 	printf '{"installed":true,"enabled":%s,"configured_node":"%s","active_node":"%s","socks_server":"%s","sync_state":"%s"}\n' \
 		"$([ "$enabled" = "1" ] && echo true || echo false)" "$configured" "$active" "$passwall_socks" "$state"
+}
+
+query_events() {
+	local limit events
+	limit="$(uci -q get knot-resolver.main.query_log_limit 2>/dev/null || echo 2000)"
+	case "$limit" in ''|*[!0-9]*) limit=2000 ;; esac
+	[ "$limit" -gt 2000 ] && limit=2000
+	[ "$limit" -lt 1 ] && limit=1
+	[ -r "$EVENT_FILE" ] || {
+		printf '%s\n' '{"events":[]}'
+		return 0
+	}
+	events="$(tail -n "$limit" "$EVENT_FILE" | sed '$!s/$/,/')"
+	[ -n "$events" ] || {
+		printf '%s\n' '{"events":[]}'
+		return 0
+	}
+	printf '{"events":[%s]}\n' "$events"
 }
 
 socks5_status() {
@@ -122,7 +141,7 @@ probe_socks5_udp() {
 
 case "${1:-}" in
   list)
-    printf '%s\n' '{"diagnose":{},"probe_local":{},"passwall_status":{},"socks5_status":{},"probe_socks5_udp":{},"probe_passwall_udp":{}}'
+    printf '%s\n' '{"diagnose":{},"probe_local":{},"passwall_status":{},"socks5_status":{},"probe_socks5_udp":{},"probe_passwall_udp":{},"query_events":{}}'
     exit 0
     ;;
   call)
@@ -138,6 +157,9 @@ case "${1:-}" in
         ;;
       passwall_status)
         passwall_status
+        ;;
+      query_events)
+        query_events
         ;;
       socks5_status)
         socks5_status
