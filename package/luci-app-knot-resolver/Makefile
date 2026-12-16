@@ -6,6 +6,10 @@ LUCI_PKGARCH:=all
 PKG_VERSION:=0.1.0
 PKG_RELEASE:=1
 
+
+
+include $(TOPDIR)/feeds/luci/luci.mk
+
 define Package/luci-app-knot-resolver/postinst
 #!/bin/sh
 [ -n "${IPKG_INSTROOT}" ] || {
@@ -18,7 +22,5 @@ define Package/luci-app-knot-resolver/postinst
 }
 exit 0
 endef
-
-include $(TOPDIR)/feeds/luci/luci.mk
 
 # call BuildPackage - OpenWrt buildroot signature
