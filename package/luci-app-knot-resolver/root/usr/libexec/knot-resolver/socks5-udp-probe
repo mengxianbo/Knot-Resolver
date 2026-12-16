@@ -154,7 +154,7 @@ udp:settimeout(timeout)
 local udp_ok, udp_err = udp:setpeername(relay_host, relay_port)
 if not udp_ok then fail("udp_relay_connect:" .. tostring(udp_err)) end
 
-local udp_packet = "\0\0\0\1" .. dns_query
+local udp_packet = "\0\0\0\1" .. string.char(198, 41, 0, 4) .. u16(53) .. dns_query
 local udp_sent, udp_send_err = udp:send(udp_packet)
 if not udp_sent then fail("udp_associate_datagram_send:" .. tostring(udp_send_err)) end
 local response, response_err = udp:receive()
@@ -182,4 +182,4 @@ if answers + authorities < 1 then fail("root_dns_response_has_no_answer_or_refer
 
 udp:close()
 tcp:close()
-io.write(string.format("PASS udp_associate=true recursive_dns=true relay=%s:%d qname=%s answers=%d\n", relay_host, relay_port, qname, answers, authorities))
+io.write(string.format("PASS udp_associate=true root_dns_udp=true recursive_dns=not_proven relay=%s:%d qname=%s answers=%d authority=%d\n", relay_host, relay_port, qname, answers, authorities))
