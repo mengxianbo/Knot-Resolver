@@ -1,7 +1,12 @@
 #!/bin/sh
 # Keep the upstream kresd init service from opening wildcard port 53.
 # The LuCI package owns the only listener, loopback 127.0.0.1:5703.
-[ -x /etc/init.d/kresd ] || exit 0
-/etc/init.d/kresd stop >/dev/null 2>&1 || true
-/etc/init.d/kresd disable >/dev/null 2>&1 || true
+if [ -x /etc/init.d/kresd ]; then
+	/etc/init.d/kresd stop >/dev/null 2>&1 || true
+	/etc/init.d/kresd disable >/dev/null 2>&1 || true
+fi
+[ -x /etc/init.d/knot-resolver ] && {
+	/etc/init.d/knot-resolver enable >/dev/null 2>&1 || true
+	/etc/init.d/knot-resolver start >/dev/null 2>&1 || true
+}
 exit 0
