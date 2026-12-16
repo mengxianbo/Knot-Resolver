@@ -117,10 +117,10 @@ return view.extend({
 			})
 		}, '测试 PassWall 当前节点 UDP');
 
-		function serviceButton(label, action) {
+		function serviceButton(view, label, action) {
 			return E('button', {
 				'class': 'btn cbi-button cbi-button-action',
-				'click': ui.createHandlerFn(this, function() {
+				'click': ui.createHandlerFn(view, function() {
 					return action().then(function(result) {
 						var ok = result && result.exit_code === 0;
 						ui.addNotification(null, E('p', {}, ok ? (label + '已执行') : (label + '失败，退出码：' + text(result && result.exit_code, '未知'))), ok ? 'info' : 'error');
@@ -134,9 +134,9 @@ return view.extend({
 		}
 
 		var controlButtons = [
-			serviceButton('启动服务', callServiceStart),
-			serviceButton('停止服务', callServiceStop),
-			serviceButton('重启服务', callServiceRestart)
+			serviceButton(this, '启动服务', callServiceStart),
+			serviceButton(this, '停止服务', callServiceStop),
+			serviceButton(this, '重启服务', callServiceRestart)
 		];
 
 		var probeButton = E('button', {
