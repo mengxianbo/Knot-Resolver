@@ -10,6 +10,7 @@ on:
       - ".github/workflows/build.yml"
       - "SPEC.md"
       - "README.md"
+      - "tests/**"
   workflow_dispatch:
 
 permissions:
