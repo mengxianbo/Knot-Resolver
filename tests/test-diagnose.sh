@@ -105,7 +105,7 @@ PASSWALL_PROBE="$(printf '{}' | PATH="$TMP/bin:$PATH" sh "$RPC_TEST" call probe_
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["udp_associate"] == "blocked" and d["reason"] == "passwall_selected_node_not_synchronized"' "$PASSWALL_PROBE"
 printf "ACL_GLOBAL_node='cfg123'\nGLOBAL_SOCKS_server='127.0.0.1:1070'\n" > "$TMP/passwall-var"
 PASSWALL_PROBE="$(printf '{}' | PATH="$TMP/bin:$PATH" sh "$RPC_TEST" call probe_passwall_udp)"
-python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["udp_associate"] == "passed" and d["recursive_dns"] == "passed"' "$PASSWALL_PROBE"
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["udp_associate"] == "passed" and d["root_dns_udp"] == "passed" and d["recursive_dns"] == "not_proven"' "$PASSWALL_PROBE"
 echo "SOCKS5 and PassWall UDP RPC probe interface tests: PASS"
 
 # Query event API returns actual stored dnstap JSON objects.
