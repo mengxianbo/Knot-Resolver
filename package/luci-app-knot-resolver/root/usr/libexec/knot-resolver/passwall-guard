@@ -35,7 +35,7 @@ ensure_chain() {
 		nft add chain inet "$TABLE" "$CHAIN" '{ type filter hook output priority -5; policy accept; }' || return 1
 	fi
 	if ! nft list chain inet "$TABLE" output_nat >/dev/null 2>&1; then
-		nft add chain inet "$TABLE" output_nat '{ type nat hook output priority -101; policy accept; }' || return 1
+		nft add chain inet "$TABLE" output_nat '{ type nat hook output priority -99; policy accept; }' || return 1
 	fi
 }
 
