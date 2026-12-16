@@ -5,15 +5,16 @@ set -u
 
 TABLE="knot_resolver_guard"
 CHAIN="output"
-PASSWALL_CACHE="/tmp/etc/passwall/var"
-PASSWALL_SCRIPT="/usr/share/passwall/iptables.sh"
-STATE_FILE="/var/run/knot-resolver/passwall-guard.state"
-KRESD_UID="3536"
-ROOT_SERVER="198.41.0.4"
+PASSWALL_CACHE="${KNOT_PASSWALL_CACHE:-/tmp/etc/passwall/var}"
+PASSWALL_SCRIPT="${KNOT_PASSWALL_SCRIPT:-/usr/share/passwall/iptables.sh}"
+RUN_DIR="${KNOT_GUARD_RUN_DIR:-/var/run/knot-resolver}"
+STATE_FILE="${KNOT_GUARD_STATE_FILE:-$RUN_DIR/passwall-guard.state}"
+KRESD_UID="${KNOT_KRESD_UID:-3536}"
+ROOT_SERVER="${KNOT_ROOT_SERVER:-198.41.0.4}"
 
 write_state() {
 	local state="$1" reason="$2" configured="$3" active="$4" mark="$5"
-	mkdir -p /var/run/knot-resolver
+	mkdir -p "$RUN_DIR"
 	{
 		printf 'state=%s\n' "$state"
 		printf 'reason=%s\n' "$reason"
