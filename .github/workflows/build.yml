@@ -52,6 +52,7 @@ jobs:
           chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/socks5-udp-probe
           chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-collector
           chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-ringbuffer
+          chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/passwall-guard
           make defconfig
           # Enable the official Knot Resolver dnstap module for real query/answer telemetry.
           # The official package declares protobuf-c/host as its build dependency.
@@ -65,6 +66,7 @@ jobs:
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/diagnose"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-collector"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-ringbuffer"
+          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/passwall-guard"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/init.d/knot-resolver"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/rpcd/knot-resolver"
           luac5.1 -p "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/socks5-udp-probe"
@@ -72,6 +74,7 @@ jobs:
           python3 tests/test-socks5-udp-probe.py
           sh tests/test-diagnose.sh
           sh tests/test-dnstap-ringbuffer.sh
+          sh tests/test-passwall-guard.sh
           python3 -m json.tool package/luci-app-knot-resolver/root/usr/share/luci/menu.d/luci-app-knot-resolver.json > /dev/null
           python3 -m json.tool package/luci-app-knot-resolver/root/usr/share/rpcd/acl.d/luci-app-knot-resolver.json > /dev/null
           node --check package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/overview.js
