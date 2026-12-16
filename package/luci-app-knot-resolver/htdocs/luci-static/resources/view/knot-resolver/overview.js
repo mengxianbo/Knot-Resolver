@@ -80,11 +80,11 @@ return view.extend({
 			statusRow('本地 DNS · UDP', udpState, '127.0.0.1:5703'),
 			statusRow('本地 DNS · TCP', tcpState, '127.0.0.1:5703'),
 			statusRow('国内加密 DNS', text(features.domestic_doh), 'DoH / DoT 后端尚未接入'),
-			statusRow('PassWall 当前节点', text(pw.configured_node, '未选择'), '运行时节点：' + text(pw.active_node, '未检测') + '；同步状态：' + text(pw.sync_state, '未知') + '；本地 SOCKS：' + text(pw.socks_server, '未运行')),
-			statusRow('PassWall 迭代递归', text(features.passwall_iterative_egress), '递归出口绑定与探测尚未接入'),
+			statusRow('PassWall 当前节点', text(pw.configured_node, '未选择'), '运行时节点：' + text(pw.active_node, '未检测') + '；同步状态：' + text(pw.sync_state, '未知') + '；本地 SOCKS：' + text(pw.socks_server, '未运行')),\n\t\t\tstatusRow('国外递归出口闸门', text(pw.guard_state, '未知'), '状态原因：' + text(pw.guard_reason, '未检测') + '；未通过时阻断 kresd 明文 DNS 出站'),
+			statusRow('PassWall 迭代递归', text(features.passwall_iterative_egress), '由 PassWall 闸门检查节点标记、路由规则和端到端迭代探测'),
 			statusRow('SOCKS5 备用线路', socks.enabled ? '已配置' : '未启用', text(socks.host, '未填写') + ':' + text(socks.port, '1080')),
 			statusRow('SOCKS5 UDP ASSOCIATE', (features.socks5_udp_associate === 'manual_probe_available' ? '手动探测可用' : text(features.socks5_udp_associate)), '已实现 UDP ASSOCIATE 与根 DNS UDP 探测；完整迭代递归和自动接管尚未实现'),
-			statusRow('出口防回环', text(features.egress_loop_prevention), '需要设备级路由与抓包验收')
+			statusRow('出口防回环', text(features.egress_loop_prevention), 'nftables 仅允许 kresd DNS 流量携带 PassWall mark；仍需设备级抓包验收')
 		];
 
 		var passwallProbeButton = E('button', {
@@ -129,7 +129,7 @@ return view.extend({
 				metric('服务状态', processState, '配置开关：' + text(d.enabled)),
 				metric('本地 UDP', udpState, '监听端口 5703'),
 				metric('本地 TCP', tcpState, '监听端口 5703'),
-				metric('真实查询记录', text(telemetry.records, '0'), telemetry.available ? '采集器已连接' : '采集器未安装')
+				metric('真实查询记录', text(telemetry.records, '0'), telemetry.available ? '采集器已连接' : '采集器未就绪')
 			]),
 			E('h3', {}, '解析与代理线路'),
 			E('table', { 'class': 'table' }, [
