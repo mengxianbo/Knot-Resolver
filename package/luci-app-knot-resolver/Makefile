@@ -8,7 +8,7 @@ PKG_RELEASE:=1
 
 define Package/luci-app-knot-resolver/postinst
 #!/bin/sh
-[ -n "$IPKG_INSTROOT" ] || {
+[ -n "${IPKG_INSTROOT}" ] || {
 	[ -x /etc/init.d/kresd ] && {
 		/etc/init.d/kresd stop >/dev/null 2>&1 || true
 		/etc/init.d/kresd disable >/dev/null 2>&1 || true
