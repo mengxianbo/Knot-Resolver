@@ -31,7 +31,7 @@ def udp_relay():
             ("192.0.2.2", b"iana.org", b"ns.iana.org", "192.0.2.3"),
         ]:
             packet, peer = udp.recvfrom(4096)
-            assert packet[:4] == b"\\x00\\x00\\x00\\x01"
+            assert packet[:4] == b"\x00\x00\x00\x01"
             target = ".".join(str(x) for x in packet[4:8])
             assert target == expected_ip, (target, expected_ip)
             query = packet[10:]
@@ -41,13 +41,13 @@ def udp_relay():
             qd_end += 5
             question = query[12:qd_end]
             def rr_name(name):
-                return b"".join(bytes([len(label)]) + label for label in name.split(b".")) + b"\\x00"
+                return b"".join(bytes([len(label)]) + label for label in name.split(b".")) + b"\x00"
             ns_wire = rr_name(ns_name)
             ns_rr = rr_name(referral_zone) + struct.pack("!HHIH", 2, 1, 3600, len(ns_wire)) + ns_wire
             glue_rr = rr_name(ns_name) + struct.pack("!HHIH", 1, 1, 3600, 4) + bytes(int(x) for x in glue_ip.split("."))
-            header = query[:2] + b"\\x81\\x80" + query[4:6] + b"\\x00\\x00\\x00\\x01\\x00\\x01"
+            header = query[:2] + b"\x81\x80" + query[4:6] + b"\x00\x00\x00\x01\x00\x01"
             dns = header + question + ns_rr + glue_rr
-            udp.sendto(b"\\x00\\x00\\x00\\x01\\xc6\\x29\\x00\\x04\\x00\\x35" + dns, peer)
+            udp.sendto(b"\x00\x00\x00\x01\xc6\x29\x00\x04\x00\x35" + dns, peer)
 
         packet, peer = udp.recvfrom(4096)
         target = ".".join(str(x) for x in packet[4:8])
@@ -58,10 +58,10 @@ def udp_relay():
             qd_end += query[qd_end] + 1
         qd_end += 5
         question = query[12:qd_end]
-        header = query[:2] + b"\\x81\\x80" + query[4:6] + b"\\x00\\x01\\x00\\x00\\x00\\x00"
-        answer = b"\\xc0\\x0c\\x00\\x01\\x00\\x01\\x00\\x00\\x00\\x3c\\x00\\x04\\xc0\\x00\\x02\\x01"
+        header = query[:2] + b"\x81\x80" + query[4:6] + b"\x00\x01\x00\x00\x00\x00"
+        answer = b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04\xc0\x00\x02\x01"
         dns = header + question + answer
-        udp.sendto(b"\\x00\\x00\\x00\\x01\\xc6\\x29\\x00\\x04\\x00\\x35" + dns, peer)
+        udp.sendto(b"\x00\x00\x00\x01\xc6\x29\x00\x04\x00\x35" + dns, peer)
     except Exception as exc:
         errors.append(exc)
 
