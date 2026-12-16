@@ -30,5 +30,16 @@
     "depends": {
       "acl": [ "luci-app-knot-resolver" ]
     }
+  },
+  "admin/services/knot-resolver/queries": {
+    "title": "实时查询",
+    "order": 30,
+    "action": {
+      "type": "view",
+      "path": "knot-resolver/queries"
+    },
+    "depends": {
+      "acl": [ "luci-app-knot-resolver" ]
+    }
   }
 }
