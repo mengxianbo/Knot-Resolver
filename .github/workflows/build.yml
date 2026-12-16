@@ -2,7 +2,7 @@ name: OpenWrt 24.10.8 x86_64 IPK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "feature/full-spec-implementation" ]
     paths:
       - "package/**"
       - "root/**"
