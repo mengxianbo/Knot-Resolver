@@ -141,12 +141,20 @@ probe_passwall_path() {
 	printf '%s\n' "$output" | grep -q 'status: NOERROR' || return 1
 	printf '%s\n' "$output" | grep -q 'ANSWER SECTION' || return 1
 
-	# A unique name forces a cache miss and proves the real resolver can walk
-	# root -> TLD -> authoritative servers through the guarded PassWall path.
-	probe_name="knot-resolver-probe-$(date +%s)-$$.iana.org."
+	# A unique name forces a cache miss.  A final SOA proof (not merely a
+	# referral NS record) demonstrates that kresd reached the authoritative
+	# zone through the guarded PassWall egress.  Verify UDP and TCP separately.
+	probe_name="knot-resolver-probe-$(date +%s)-$.iana.org."
 	output="$(probe_as_kresd "kdig -4 @127.0.0.1 -p 5703 $probe_name A +time=8 +retry=0 +noall +comments +authority")" || return 1
 	printf '%s\n' "$output" | grep -Eq 'status: (NOERROR|NXDOMAIN)' || return 1
 	printf '%s\n' "$output" | grep -q 'AUTHORITY SECTION' || return 1
+	printf '%s\n' "$output" | grep -Eq 'iana\.org\..*SOA' || return 1
+
+	probe_name="knot-resolver-tcp-probe-$(date +%s)-$.iana.org."
+	output="$(probe_as_kresd "kdig -4 +tcp @127.0.0.1 -p 5703 $probe_name A +time=8 +retry=0 +noall +comments +authority")" || return 1
+	printf '%s\n' "$output" | grep -Eq 'status: (NOERROR|NXDOMAIN)' || return 1
+	printf '%s\n' "$output" | grep -q 'AUTHORITY SECTION' || return 1
+	printf '%s\n' "$output" | grep -Eq 'iana\.org\..*SOA' || return 1
 }
 
 cycle() {
