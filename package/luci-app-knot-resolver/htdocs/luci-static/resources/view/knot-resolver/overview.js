@@ -28,6 +28,11 @@ var callSocksProbe = rpc.declare({
 	method: 'probe_socks5_udp'
 });
 
+var callPasswallProbe = rpc.declare({
+	object: 'knot-resolver',
+	method: 'probe_passwall_udp'
+});
+
 function text(value, fallback) {
 	return value === undefined || value === null || value === '' ? (fallback || '未知') : String(value);
 }
