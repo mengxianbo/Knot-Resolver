@@ -52,6 +52,8 @@ jobs:
           cp -a "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/." package/luci-app-knot-resolver/
           chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/rpcd/knot-resolver
           chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/socks5-udp-probe
+          chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-collector
+          chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-ringbuffer
           make defconfig
 
           # Enable the official Knot Resolver dnstap module for real query/answer telemetry.
@@ -64,15 +66,19 @@ jobs:
       - name: Validate shell scripts
         run: |
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/diagnose"
+          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-collector"
+          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-ringbuffer"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/init.d/knot-resolver"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/rpcd/knot-resolver"
           luac5.1 -p "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/socks5-udp-probe"
           cd "$GITHUB_WORKSPACE"
           python3 tests/test-socks5-udp-probe.py
           sh "$GITHUB_WORKSPACE/tests/test-diagnose.sh"
+          sh "$GITHUB_WORKSPACE/tests/test-dnstap-ringbuffer.sh"
           python3 -m json.tool "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/share/luci/menu.d/luci-app-knot-resolver.json" > /dev/null
           node --check "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/overview.js"
           node --check "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/settings.js"
+          node --check "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/queries.js"
 
       - name: Compile LuCI package
         run: |
