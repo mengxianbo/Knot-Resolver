@@ -50,7 +50,7 @@ echo "diagnostic backend test: PASS"
 
 RPC="$ROOT/package/luci-app-knot-resolver/root/usr/libexec/rpcd/knot-resolver"
 METHODS="$(sh "$RPC" list)"
-python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert {"diagnose","probe_local","passwall_status","socks5_status","probe_socks5_udp","probe_passwall_udp"}.issubset(d)' "$METHODS"
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert {"diagnose","probe_local","passwall_status","socks5_status","probe_socks5_udp","probe_passwall_udp","service_start","service_stop","service_restart"}.issubset(d)' "$METHODS"
 if printf '%s' '{"unsafe":"value"}' | sh "$RPC" call probe_local >/dev/null 2>&1; then
   echo "rpcd plugin accepted unexpected arguments" >&2
   exit 1
