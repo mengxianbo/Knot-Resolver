@@ -28,6 +28,7 @@ case "$*" in
   "-q get knot-resolver.standby.username") printf 'test-user\n' ;;
   "-q get knot-resolver.standby.password") printf 'test-pass\n' ;;
   "-q get knot-resolver.standby.probe_domain") printf 'www.iana.org\n' ;;
+  "-q get knot-resolver.main.query_log_limit") printf '2000\n' ;;
   *) printf '1\n' ;;
 esac
 MOCK
@@ -60,7 +61,8 @@ echo "rpcd interface test: PASS"
 RPC_TEST="$TMP/rpc-knot-resolver"
 sed -e "s|/etc/config/passwall|$TMP/passwall-config|g" \
     -e "s|/tmp/etc/passwall/var|$TMP/passwall-var|g" \
-    -e "s|/usr/libexec/knot-resolver/socks5-udp-probe|$TMP/socks5-udp-probe|g" "$RPC" > "$RPC_TEST"
+    -e "s|/usr/libexec/knot-resolver/socks5-udp-probe|$TMP/socks5-udp-probe|g" \
+    -e "s|/var/log/knot-resolver/events.jsonl|$TMP/events.jsonl|g" "$RPC" > "$RPC_TEST"
 : > "$TMP/passwall-config"
 printf "ACL_GLOBAL_node='cfg123'\nGLOBAL_SOCKS_server='127.0.0.1:1070'\n" > "$TMP/passwall-var"
 PW_STATUS="$(printf '{}' | PATH="$TMP/bin:$PATH" sh "$RPC_TEST" call passwall_status)"
@@ -105,6 +107,15 @@ printf "ACL_GLOBAL_node='cfg123'\nGLOBAL_SOCKS_server='127.0.0.1:1070'\n" > "$TM
 PASSWALL_PROBE="$(printf '{}' | PATH="$TMP/bin:$PATH" sh "$RPC_TEST" call probe_passwall_udp)"
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["udp_associate"] == "passed" and d["recursive_dns"] == "passed"' "$PASSWALL_PROBE"
 echo "SOCKS5 and PassWall UDP RPC probe interface tests: PASS"
+
+# Query event API returns actual stored dnstap JSON objects.
+cat > "$TMP/events.jsonl" <<'EVENTS'
+{"type":"Message","message":{"type":"CLIENT_QUERY","query_time":"2026-12-16T12:00:00Z","query_address":"192.0.2.20","query_message":"question"}}
+{"type":"Message","message":{"type":"CLIENT_RESPONSE","response_time":"2026-12-16T12:00:00.010Z","query_address":"192.0.2.20","query_message":"question","response_message":"actual answer"}}
+EVENTS
+EVENTS_JSON="$(printf '{}' | PATH="$TMP/bin:$PATH" sh "$RPC_TEST" call query_events)"
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert len(d["events"]) == 2 and d["events"][1]["message"]["response_message"] == "actual answer"' "$EVENTS_JSON"
+echo "real query event API test: PASS"
 
 # Resolver configuration contract: one listener, iterative recursion, no
 # duplicated procd -a listener, and official OpenWrt root-hints path.
