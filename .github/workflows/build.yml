@@ -78,6 +78,7 @@ jobs:
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/domain-rules-cron"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/bootstrap-doh-host"
           luac5.1 -p "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/knot-resolver/domain-policy.lua"
+          luac5.1 -p "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/knot-resolver/kresd.conf"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/uci-defaults/99-knot-resolver-disable-stock-kresd"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/init.d/knot-resolver"
           sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/uci-defaults/98-knot-resolver-domain-rules"
