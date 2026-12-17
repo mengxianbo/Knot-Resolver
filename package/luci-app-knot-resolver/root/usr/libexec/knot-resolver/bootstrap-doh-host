@@ -9,7 +9,7 @@ case "$HOST" in
 esac
 TMP="$(mktemp /tmp/knot-doh-bootstrap.XXXXXX)"
 trap 'rm -f "$TMP"' EXIT HUP INT TERM
-curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
   --connect-timeout 8 --max-time 15 \
   --resolve dns.alidns.com:443:223.5.5.5 \
   "https://dns.alidns.com/resolve?name=$HOST&type=1" -o "$TMP" || exit 1
