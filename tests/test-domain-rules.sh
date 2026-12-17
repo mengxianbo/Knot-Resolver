@@ -24,7 +24,7 @@ while [ "$#" -gt 0 ]; do
 done
 case "$url" in
   *direct-list.txt)
-    if [ "\${KNOT_TEST_BAD:-0}" = 1 ]; then
+    if [ "${KNOT_TEST_BAD:-0}" = 1 ]; then
       printf '%s\n' 'not a valid domain!' > "$out"
     else
       i=1
@@ -36,7 +36,7 @@ case "$url" in
     i=1
     while [ "$i" -le 1001 ]; do printf 'foreign%04d.example\n' "$i"; i=$((i+1)); done > "$out"
     printf '%s\n' 'full:exact.foreign.example' >> "$out"
-    [ "\${KNOT_TEST_CONFLICT:-0}" = 1 ] && printf '%s\n' 'cn0001.example' >> "$out"
+    [ "${KNOT_TEST_CONFLICT:-0}" = 1 ] && printf '%s\n' 'cn0001.example' >> "$out"
     ;;
   *) exit 1 ;;
 esac
