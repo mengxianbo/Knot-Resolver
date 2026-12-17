@@ -31,26 +31,26 @@ end
 local function load_rules()
     local d = load_set(RULE_DIR .. '/domestic.txt')
     local f = load_set(RULE_DIR .. '/foreign.txt')
-    for name in pairs(d) do
-        if f[name] then error('conflicting domestic/foreign rule: ' .. name) end
-    end
-    -- Empty sets are safe on first boot: every non-local query is dropped until
-    -- a validated generation has been installed.
+    -- Overlapping upstream feeds are expected. Classification below uses the
+    -- most-specific suffix; an identical most-specific match is blocked.
+    -- Empty sets are safe on first boot: unknown names remain fail-closed.
     domestic, foreign = d, f
     return true
 end
 
-local function suffix_match(set, name)
-    if set[name] then return true end
-    local dot = name
+local function classify(name)
+    local candidate = name
     while true do
-        local p = dot:find('%.', 1, true)
-        if not p then return false end
-        dot = dot:sub(p + 1)
-        if set[dot] then return true end
+        local is_domestic = domestic[candidate] == true
+        local is_foreign = foreign[candidate] == true
+        if is_domestic and is_foreign then return 'conflict' end
+        if is_domestic then return 'domestic' end
+        if is_foreign then return 'foreign' end
+        local p = candidate:find('%.', 1, true)
+        if not p then return 'unknown' end
+        candidate = candidate:sub(p + 1)
     end
 end
-
 -- Local and special-use namespaces are left to Knot's built-in RFC 6761 policy.
 local function is_local(name)
     return name == 'localhost' or name:sub(-4) == '.lan' or
@@ -65,8 +65,9 @@ policy.add(policy.custom_filter(function(state, query)
     if not raw then return policy.DROP end
     local name = raw:lower():gsub('%.$', '')
     if is_local(name) then return policy.PASS end
-    if suffix_match(domestic, name) then return domestic_action end
-    if suffix_match(foreign, name) then return policy.PASS end
+    local class = classify(name)
+    if class == 'domestic' then return domestic_action end
+    if class == 'foreign' then return policy.PASS end
     return policy.DROP
 end))
 
