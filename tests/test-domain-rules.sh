@@ -25,8 +25,8 @@ done
 case "$url" in
   *direct-list.txt)
     if [ "\${KNOT_TEST_BAD:-0}" = 1 ]; then printf '%s\n' 'not a valid domain!' > "$out"
-    else printf '%s\n' 'cn.example' 'example.cn' 'sub.cn.example' > "$out"; fi ;;
-  *proxy-list.txt) printf '%s\n' 'foreign.example' 'example.net' 'sub.foreign.example' > "$out" ;;
+    else i=1; while [ "$i" -le 1001 ]; do printf 'cn%04d.example\n' "$i"; i=$((i+1)); done > "$out"; fi ;;
+  *proxy-list.txt) i=1; while [ "$i" -le 1001 ]; do printf 'foreign%04d.example\n' "$i"; i=$((i+1)); done > "$out" ;;
   *) exit 1 ;;
 esac
 MOCK
@@ -41,8 +41,8 @@ test -L "$TMP/rules/current"
 GEN="$(readlink "$TMP/rules/current")"
 test -s "$TMP/rules/$GEN/domestic.txt"
 test -s "$TMP/rules/$GEN/foreign.txt"
-grep -qx 'example.cn' "$TMP/rules/current/domestic.txt"
-grep -qx 'example.net' "$TMP/rules/current/foreign.txt"
+grep -qx 'cn0001.example' "$TMP/rules/current/domestic.txt"
+grep -qx 'foreign0001.example' "$TMP/rules/current/foreign.txt"
 OLD="$(readlink "$TMP/rules/current")"
 if KNOT_TEST_BAD=1 sh "$UPDATER" --boot; then
   echo "invalid rules unexpectedly accepted" >&2
