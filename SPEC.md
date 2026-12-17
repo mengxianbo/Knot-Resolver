@@ -211,3 +211,18 @@ This section is a release-blocking requirement. The package must not be describe
 
 ### Release gate
 Do not mark the feature complete, publish a production-ready IPK, or claim loop prevention works until the above invariants are implemented and packet-capture-backed tests pass on OpenWrt 24.10.8 x86_64 with the supported PassWall runtime. If any required isolation hook cannot be verified, keep the affected egress closed and report degraded/blocked status.
+
+## Telemetry implementation detail
+
+- Build the official Knot Resolver 5.7.9 package with its optional `dnstap` module enabled.
+- Run the OpenWrt `dnstap` collector before `kresd`; the resolver must not start if the collector socket is unavailable.
+- Capture both `CLIENT_QUERY` and `CLIENT_RESPONSE` events with wire messages enabled. Decode events to JSON using the official dnstap collector and retain a bounded ring buffer (default 2,000 events).
+- The LuCI query page must display the actual query and response messages from the collector. Empty capture state is displayed as “暂无真实 DNS 查询事件”.
+- The collector and ring buffer are supervised by procd. The collector socket, event file, and process state are reported from live runtime state.
+- A successful standalone SOCKS5 UDP probe is not equivalent to enabling the standby recursive egress path. The UI must keep these states separate.
+
+## Current implementation boundary
+
+- The optional SOCKS5 standby UI and genuine UDP ASSOCIATE + recursive DNS probe are implemented as a manual diagnostic.
+- PassWall's current global node marker and runtime global SOCKS listener are read without sourcing its runtime cache; the dashboard can probe the current listener and refuses to report success if the configured and active node IDs differ or change during the probe.
+- Automatic routing of Knot Resolver iterative traffic through the selected PassWall node, failover gate orchestration, domestic DoH transport, domain classification, rule maintenance, cache operations, and device-level leak acceptance remain separate required implementation work. Do not represent these as complete until their runtime paths are implemented and tested.

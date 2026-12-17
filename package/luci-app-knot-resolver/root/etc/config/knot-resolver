@@ -8,3 +8,12 @@ config resolver 'main'
 	option recursion '1'
 	option query_log_limit '2000'
 	option refresh_interval '3'
+
+# Optional user-configured SOCKS5 standby. Disabled until explicitly enabled.
+config socks5 'standby'
+	option enabled '0'
+	option host ''
+	option port '1080'
+	option username ''
+	option password ''
+	option probe_domain 'www.iana.org'

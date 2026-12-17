@@ -1,0 +1,302 @@
+#!/usr/bin/lua
+-- Genuine SOCKS5 UDP ASSOCIATE probe for Knot Resolver standby validation.
+-- The SOCKS endpoint must be a numeric IPv4 address: this intentionally avoids
+-- a system-DNS lookup which could recurse into the resolver being initialized.
+local socket = require("socket")
+
+local function fail(message)
+	io.stderr:write("FAIL: ", message, "\n")
+	os.exit(1)
+end
+
+local function ipv4_valid(value)
+	if not value or value == "" then return false end
+	local count = 0
+	for part in value:gmatch("[^.]+") do
+		if not part:match("^%d+$") then return false end
+		local n = tonumber(part)
+		if not n or n < 0 or n > 255 then return false end
+		count = count + 1
+	end
+	return count == 4 and value:match("^%d+%.%d+%.%d+%.%d+$") ~= nil
+end
+
+local function recv_exact(sock, count)
+	local result = ""
+	while #result < count do
+		local chunk, err, partial = sock:receive(count - #result)
+		chunk = chunk or partial
+		if chunk and #chunk > 0 then result = result .. chunk end
+		if err and #result < count then return nil, err end
+	end
+	return result
+end
+
+local function send_all(sock, data)
+	local index = 1
+	while index <= #data do
+		local sent, err, last = sock:send(data, index)
+		if sent then
+			index = sent + 1
+		elseif last and last >= index then
+			index = last + 1
+		else
+			return nil, err or "socket_send_failed"
+		end
+	end
+	return true
+end
+
+local function encode_name(name)
+	local out = {}
+	for label in name:gsub("%.$", ""):gmatch("[^.]+") do
+		if #label < 1 or #label > 63 then return nil end
+		out[#out + 1] = string.char(#label) .. label
+	end
+	if #out == 0 then return nil end
+	return table.concat(out) .. "\0"
+end
+
+local function u16(n)
+	return string.char(math.floor(n / 256) % 256, n % 256)
+end
+
+local function read_u16(data, offset)
+	return data:byte(offset) * 256 + data:byte(offset + 1)
+end
+
+local host = arg[1]
+local port = tonumber(arg[2])
+local username = os.getenv("KNOT_SOCKS_USERNAME") or ""
+local password = os.getenv("KNOT_SOCKS_PASSWORD") or ""
+local qname = arg[3] or "www.iana.org"
+local timeout = tonumber(arg[4]) or 4
+
+if not ipv4_valid(host) then fail("socks_host_must_be_numeric_ipv4") end
+if not port or port < 1 or port > 65535 or port % 1 ~= 0 then fail("invalid_socks_port") end
+if (#username > 255) or (#password > 255) then fail("socks_credentials_too_long") end
+if (username == "") ~= (password == "") then fail("username_and_password_must_both_be_set_or_empty") end
+if not qname:match("^[A-Za-z0-9%.%-]+%.?$") then fail("invalid_probe_domain") end
+local qwire = encode_name(qname)
+if not qwire then fail("invalid_probe_domain") end
+
+math.randomseed(os.time() + math.floor(socket.gettime() * 1000000) % 1000000)
+local query_id = math.random(0, 65535)
+local dns_query = u16(query_id) .. "\1\0\0\1\0\0\0\0\0\0" .. qwire .. "\0\1\0\1"
+
+local tcp = assert(socket.tcp())
+tcp:settimeout(timeout)
+local ok, err = tcp:connect(host, port)
+if not ok then fail("socks_tcp_connect:" .. tostring(err)) end
+
+local methods = username == "" and "\0" or "\2"
+local greeting = "\5" .. string.char(#methods) .. methods
+local sent, send_err = send_all(tcp, greeting)
+if not sent then fail("socks_greeting_send:" .. tostring(send_err)) end
+local choice, choice_err = recv_exact(tcp, 2)
+if not choice then fail("socks_greeting_reply:" .. tostring(choice_err)) end
+if choice:byte(1) ~= 5 then fail("invalid_socks_version") end
+if choice:byte(2) == 255 then fail("socks_no_acceptable_auth_method") end
+
+if username ~= "" then
+	if choice:byte(2) ~= 2 then fail("socks_server_did_not_select_username_password") end
+	local auth = "\1" .. string.char(#username) .. username .. string.char(#password) .. password
+	local auth_ok, auth_err = send_all(tcp, auth)
+	if not auth_ok then fail("socks_auth_send:" .. tostring(auth_err)) end
+	local auth_reply, auth_reply_err = recv_exact(tcp, 2)
+	if not auth_reply then fail("socks_auth_reply:" .. tostring(auth_reply_err)) end
+	if auth_reply:byte(1) ~= 1 or auth_reply:byte(2) ~= 0 then fail("socks_authentication_rejected") end
+elseif choice:byte(2) ~= 0 then
+	fail("unexpected_socks_auth_method")
+end
+
+-- RFC 1928 UDP ASSOCIATE request with an unspecified client UDP endpoint.
+local assoc_ok, assoc_err = send_all(tcp, "\5\3\0\1\0\0\0\0\0\0")
+if not assoc_ok then fail("udp_associate_send:" .. tostring(assoc_err)) end
+local head, head_err = recv_exact(tcp, 4)
+if not head then fail("udp_associate_reply:" .. tostring(head_err)) end
+if head:byte(1) ~= 5 or head:byte(2) ~= 0 then fail("udp_associate_rejected:" .. tostring(head:byte(2))) end
+
+local atyp = head:byte(4)
+local relay_host
+if atyp == 1 then
+	local addr, addr_err = recv_exact(tcp, 4)
+	if not addr then fail("udp_relay_ipv4:" .. tostring(addr_err)) end
+	relay_host = table.concat({addr:byte(1,4)}, ".")
+elseif atyp == 4 then
+	local addr, addr_err = recv_exact(tcp, 16)
+	if not addr then fail("udp_relay_ipv6:" .. tostring(addr_err)) end
+	local groups = {}
+	for i = 1, 16, 2 do groups[#groups + 1] = string.format("%x", addr:byte(i) * 256 + addr:byte(i + 1)) end
+	relay_host = table.concat(groups, ":")
+elseif atyp == 3 then
+	local length, length_err = recv_exact(tcp, 1)
+	if not length then fail("udp_relay_domain_length:" .. tostring(length_err)) end
+	local domain, domain_err = recv_exact(tcp, length:byte(1))
+	if not domain then fail("udp_relay_domain:" .. tostring(domain_err)) end
+	fail("udp_relay_domain_requires_independent_bootstrap:" .. domain)
+else
+	fail("unsupported_udp_relay_address_type")
+end
+local relay_port_bytes, relay_port_err = recv_exact(tcp, 2)
+if not relay_port_bytes then fail("udp_relay_port:" .. tostring(relay_port_err)) end
+local relay_port = read_u16(relay_port_bytes, 1)
+if relay_port < 1 then fail("invalid_udp_relay_port") end
+
+-- A number of SOCKS servers return 0.0.0.0 in BND.ADDR; use the TCP peer IP.
+if relay_host == "0.0.0.0" then
+	local peer = tcp:getpeername()
+	relay_host = peer or host
+end
+
+local udp = assert(socket.udp())
+udp:settimeout(timeout)
+local udp_ok, udp_err = udp:setpeername(relay_host, relay_port)
+if not udp_ok then fail("udp_relay_connect:" .. tostring(udp_err)) end
+
+local function read_name(packet, pos, depth)
+	depth = depth or 0
+	if depth > 12 then return nil, nil, "dns_compression_loop" end
+	local labels, cursor, next_pos = {}, pos, nil
+	while true do
+		local length = packet:byte(cursor)
+		if not length then return nil, nil, "dns_name_truncated" end
+		if length == 0 then
+			next_pos = next_pos or (cursor + 1)
+			break
+		elseif length >= 192 then
+			local second = packet:byte(cursor + 1)
+			if not second then return nil, nil, "dns_pointer_truncated" end
+			local offset = (length - 192) * 256 + second + 1
+			next_pos = next_pos or (cursor + 2)
+			local suffix, _, err = read_name(packet, offset, depth + 1)
+			if not suffix then return nil, nil, err end
+			if suffix ~= "" then labels[#labels + 1] = suffix end
+			break
+		else
+			if length > 63 then return nil, nil, "dns_label_invalid" end
+			local label = packet:sub(cursor + 1, cursor + length)
+			if #label ~= length then return nil, nil, "dns_label_truncated" end
+			labels[#labels + 1] = label
+			cursor = cursor + length + 1
+		end
+	end
+	return table.concat(labels, "."), next_pos
+end
+
+local function parse_dns(packet)
+	if #packet < 12 then return nil, "dns_packet_too_short" end
+	local flags = read_u16(packet, 3)
+	if math.floor(flags / 32768) ~= 1 then return nil, "dns_response_qr_not_set" end
+	if math.floor(flags / 512) % 2 == 1 then return nil, "dns_udp_truncated" end
+	local rcode = flags % 16
+	if rcode ~= 0 then return nil, "dns_rcode_" .. tostring(rcode) end
+	local counts = { read_u16(packet, 5), read_u16(packet, 7), read_u16(packet, 9), read_u16(packet, 11) }
+	local pos = 13
+	for _ = 1, counts[1] do
+		local _, next_pos, err = read_name(packet, pos)
+		if not next_pos then return nil, err end
+		pos = next_pos + 4
+	end
+	local sections = { answers = {}, authority = {}, additional = {} }
+	local names = { "answers", "authority", "additional" }
+	for section_index = 1, 3 do
+		for _ = 1, counts[section_index + 1] do
+			local owner, next_pos, err = read_name(packet, pos)
+			if not next_pos then return nil, err end
+			pos = next_pos
+			if pos + 9 > #packet then return nil, "dns_rr_header_truncated" end
+			local rrtype, rrclass = read_u16(packet, pos), read_u16(packet, pos + 2)
+			local ttl = packet:byte(pos + 4) * 16777216 + packet:byte(pos + 5) * 65536 + packet:byte(pos + 6) * 256 + packet:byte(pos + 7)
+			local rdlength = read_u16(packet, pos + 8)
+			local rdata_pos = pos + 10
+			local finish = rdata_pos + rdlength
+			if finish - 1 > #packet then return nil, "dns_rdata_truncated" end
+			local rr = { owner = owner:lower(), type = rrtype, class = rrclass, ttl = ttl }
+			if rrtype == 2 then
+				local target = read_name(packet, rdata_pos)
+				rr.target = target and target:lower() or nil
+			elseif rrtype == 1 and rdlength == 4 then
+				rr.address = table.concat({ packet:byte(rdata_pos, rdata_pos + 3) }, ".")
+			end
+			sections[names[section_index]][#sections[names[section_index]] + 1] = rr
+			pos = finish
+		end
+	end
+	return sections
+end
+
+local function suffix_match(name, suffix)
+	return name == suffix or name:sub(-#suffix - 1) == "." .. suffix
+end
+
+local function socks_dns_query(server_ip, name)
+	local wire = encode_name(name)
+	if not wire then return nil, "invalid_probe_domain" end
+	local id = math.random(0, 65535)
+	local query = u16(id) .. "\0\0\0\1\0\0\0\0\0\0" .. wire .. "\0\1\0\1"
+	local atyp, address = 1, ""
+	for part in server_ip:gmatch("%d+") do address = address .. string.char(tonumber(part)) end
+	if #address ~= 4 then return nil, "recursive_nameserver_requires_ipv4_glue" end
+	local packet = "\0\0\0" .. string.char(atyp) .. address .. u16(53) .. query
+	local sent, send_error = udp:send(packet)
+	if not sent then return nil, "udp_associate_datagram_send:" .. tostring(send_error) end
+	local response, receive_error = udp:receive()
+	if not response then return nil, "udp_associate_datagram_receive:" .. tostring(receive_error) end
+	if #response < 4 + 12 then return nil, "udp_associate_short_response" end
+	if response:byte(1) ~= 0 or response:byte(2) ~= 0 or response:byte(3) ~= 0 then return nil, "invalid_socks_udp_header" end
+	local response_atyp, offset = response:byte(4), nil
+	if response_atyp == 1 then offset = 11
+	elseif response_atyp == 4 then offset = 23
+	elseif response_atyp == 3 then offset = 8 + response:byte(5)
+	else return nil, "invalid_socks_udp_response_atyp" end
+	local dns = response:sub(offset)
+	if #dns < 12 or read_u16(dns, 1) ~= id then return nil, "dns_response_id_mismatch" end
+	local parsed, parse_error = parse_dns(dns)
+	if not parsed then return nil, parse_error end
+	return parsed
+end
+
+-- Perform a genuine iterative walk: root -> TLD -> delegated authority.
+-- Every hop is a separate DNS datagram carried inside the SOCKS5 UDP relay.
+local current_server = "198.41.0.4"
+local current_zone = "."
+local hops, final_answers = 0, 0
+local visited = {}
+for hop = 1, 12 do
+	hops = hop
+	local parsed, query_error = socks_dns_query(current_server, qname)
+	if not parsed then fail("recursive_udp_hop_" .. hop .. ":" .. tostring(query_error)) end
+	final_answers = #parsed.answers
+	if final_answers > 0 then
+		local found_a = false
+		for _, rr in ipairs(parsed.answers) do
+			if rr.type == 1 and rr.address then found_a = true end
+		end
+		if found_a then
+			udp:close()
+			tcp:close()
+			io.write(string.format("PASS udp_associate=true iterative_recursion_udp=true hops=%d final_a_answers=%d relay=%s:%d qname=%s\n", hops, final_answers, relay_host, relay_port, qname))
+			os.exit(0)
+		end
+		fail("recursive_udp_no_final_a_answer")
+	end
+
+	local best_zone, best_ns = nil, nil
+	for _, ns in ipairs(parsed.authority) do
+		if ns.type == 2 and ns.target and suffix_match(qname:lower(), ns.owner) then
+			if not best_zone or #ns.owner > #best_zone then best_zone, best_ns = ns.owner, ns.target end
+		end
+	end
+	if not best_zone or not best_ns then fail("recursive_udp_referral_missing_at_hop_" .. hop) end
+	if visited[best_zone .. "|" .. best_ns] then fail("recursive_udp_referral_loop") end
+	visited[best_zone .. "|" .. best_ns] = true
+
+	local glue
+	for _, rr in ipairs(parsed.additional) do
+		if rr.type == 1 and rr.address and rr.owner == best_ns then glue = rr.address; break end
+	end
+	if not glue then fail("recursive_udp_missing_ipv4_glue_for_" .. best_ns) end
+	current_zone, current_server = best_zone, glue
+end
+fail("recursive_udp_maximum_referral_depth_exceeded")

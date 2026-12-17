@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+LOG_DIR="/var/log/knot-resolver"
+EVENTS="$LOG_DIR/events.jsonl"
+TEMP="$LOG_DIR/events.jsonl.new"
+MAX_RECORDS=2000
+
+mkdir -p "$LOG_DIR"
+while IFS= read -r line; do
+	case "$line" in
+		\{*\}) ;;
+		*) continue ;;
+	esac
+	printf '%s\n' "$line" >> "$EVENTS"
+	count="$(wc -l < "$EVENTS" | tr -d ' ')"
+	if [ "$count" -gt "$MAX_RECORDS" ]; then
+		tail -n "$MAX_RECORDS" "$EVENTS" > "$TEMP"
+		mv "$TEMP" "$EVENTS"
+	fi
+done

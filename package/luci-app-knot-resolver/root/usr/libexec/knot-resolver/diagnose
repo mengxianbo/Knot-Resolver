@@ -1,0 +1,89 @@
+#!/bin/sh
+# Read-only runtime diagnostics for Knot Resolver on OpenWrt.
+# This command reports observed state only; it never fabricates capability.
+set -eu
+
+SERVICE="knot-resolver"
+PORT="5703"
+EVENT_FILE="/var/log/knot-resolver/events.jsonl"
+PID=""
+PROCESS="false"
+UDP_LISTEN="unknown"
+TCP_LISTEN="unknown"
+LISTENER_TOOL="none"
+DNSTAP_READY="false"
+EVENT_RECORDS=0
+GUARD_STATE="unknown"
+GUARD_REASON="guard_state_unavailable"
+if [ -r /var/run/knot-resolver/passwall-guard.state ]; then
+	GUARD_STATE="$(sed -n 's/^state=//p' /var/run/knot-resolver/passwall-guard.state | tail -n 1)"
+	GUARD_REASON="$(sed -n 's/^reason=//p' /var/run/knot-resolver/passwall-guard.state | tail -n 1)"
+fi
+case "$GUARD_STATE" in *[!A-Za-z_-]*|"") GUARD_STATE="unknown" ;; esac
+case "$GUARD_REASON" in *[!A-Za-z0-9_-]*|"") GUARD_REASON="unknown" ;; esac
+
+if command -v pidof >/dev/null 2>&1; then
+	PID="$(pidof kresd 2>/dev/null || true)"
+	[ -n "$PID" ] && PROCESS="true"
+	if pidof dnstap >/dev/null 2>&1 && grep -Fq "/var/run/knot-resolver/dnstap.sock" /proc/net/unix 2>/dev/null; then
+		DNSTAP_READY="true"
+	fi
+fi
+
+if command -v ss >/dev/null 2>&1; then
+	LISTENER_TOOL="ss"
+	SOCKETS="$(ss -H -lntu 2>/dev/null || true)"
+elif command -v netstat >/dev/null 2>&1; then
+	LISTENER_TOOL="netstat"
+	SOCKETS="$(netstat -lnut 2>/dev/null || true)"
+else
+	SOCKETS=""
+fi
+
+if [ "$LISTENER_TOOL" != "none" ]; then
+	printf '%s\n' "$SOCKETS" | grep -E '(^|[.:])5703([[:space:]]|$)' | grep -q 'udp' && UDP_LISTEN="true" || UDP_LISTEN="false"
+	printf '%s\n' "$SOCKETS" | grep -E '(^|[.:])5703([[:space:]]|$)' | grep -q 'tcp' && TCP_LISTEN="true" || TCP_LISTEN="false"
+fi
+
+ENABLED="$(uci -q get knot-resolver.main.enabled 2>/dev/null || echo 0)"
+[ "$ENABLED" = "1" ] || ENABLED="false"
+[ "$ENABLED" = "false" ] || ENABLED="true"
+
+if [ -r "$EVENT_FILE" ]; then
+	EVENT_RECORDS="$(wc -l < "$EVENT_FILE" | tr -d ' ')"
+	case "$EVENT_RECORDS" in ''|*[!0-9]*) EVENT_RECORDS=0 ;; esac
+fi
+
+printf '{'
+printf '"service":"%s",' "$SERVICE"
+printf '"enabled":%s,' "$ENABLED"
+printf '"process_running":%s,' "$PROCESS"
+printf '"pid":"%s",' "$PID"
+printf '"listen_address":"127.0.0.1",'
+printf '"listen_port":%s,' "$PORT"
+printf '"udp_socket":%s,' "$UDP_LISTEN"
+printf '"tcp_socket":%s,' "$TCP_LISTEN"
+printf '"socket_inspection":"%s",' "$LISTENER_TOOL"
+printf '"features":{'
+printf '"domestic_doh":"not_implemented",'
+[ "$GUARD_STATE" = "ready" ] && printf '"passwall_iterative_egress":"verified",' || printf '"passwall_iterative_egress":"blocked_or_unverified",'
+printf '"socks5_standby":"configuration_only",'
+if [ -x /usr/libexec/knot-resolver/socks5-udp-probe ]; then
+	printf '"socks5_udp_associate":"manual_probe_available",'
+else
+	printf '"socks5_udp_associate":"not_implemented",'
+fi
+printf '"egress_loop_prevention":"nft_uid_scoped_guard",'
+[ "$GUARD_STATE" = "ready" ] && printf '"passwall_node_sync":"synced",' || printf '"passwall_node_sync":"not_ready",'
+printf '"domain_classification":"not_implemented",'
+printf '"rule_updates":"not_implemented",'
+[ "$DNSTAP_READY" = "true" ] && printf '"query_telemetry":"available",' || printf '"query_telemetry":"not_ready",'
+printf '"cache_management":"not_implemented",'
+printf '"health_failover":"not_implemented",'
+printf '"diagnostic_log_api":"not_implemented",' 
+printf '"passwall_guard_state":"%s","passwall_guard_reason":"%s"' "$GUARD_STATE" "$GUARD_REASON"
+printf '},'
+printf '"telemetry":{"available":%s,"records":%s},' "$DNSTAP_READY" "$EVENT_RECORDS"
+printf '"passwall_guard":{"state":"%s","reason":"%s"},' "$GUARD_STATE" "$GUARD_REASON"
+printf '"release_ready":false'
+printf '}\n'

@@ -3,8 +3,40 @@
     "title": "Knot Resolver",
     "order": 60,
     "action": {
+      "type": "firstchild"
+    },
+    "depends": {
+      "acl": [ "luci-app-knot-resolver" ]
+    }
+  },
+  "admin/services/knot-resolver/overview": {
+    "title": "运行总览",
+    "order": 10,
+    "action": {
       "type": "view",
       "path": "knot-resolver/overview"
+    },
+    "depends": {
+      "acl": [ "luci-app-knot-resolver" ]
+    }
+  },
+  "admin/services/knot-resolver/settings": {
+    "title": "基础设置",
+    "order": 20,
+    "action": {
+      "type": "view",
+      "path": "knot-resolver/settings"
+    },
+    "depends": {
+      "acl": [ "luci-app-knot-resolver" ]
+    }
+  },
+  "admin/services/knot-resolver/queries": {
+    "title": "实时查询",
+    "order": 30,
+    "action": {
+      "type": "view",
+      "path": "knot-resolver/queries"
     },
     "depends": {
       "acl": [ "luci-app-knot-resolver" ]

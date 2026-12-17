@@ -1,0 +1,234 @@
+#!/bin/sh
+# rpcd executable plugin: fixed methods only; never execute browser-supplied shell.
+set -eu
+
+DIAGNOSE="/usr/libexec/knot-resolver/diagnose"
+SOCKS_PROBE="/usr/libexec/knot-resolver/socks5-udp-probe"
+EVENT_FILE="/var/log/knot-resolver/events.jsonl"
+
+passwall_status() {
+	if [ ! -r /etc/config/passwall ] || ! command -v uci >/dev/null 2>&1; then
+		printf '%s\n' '{"installed":false,"enabled":false,"configured_node":"","active_node":"","sync_state":"not_installed","guard_state":"unknown","guard_reason":"passwall_not_installed"}'
+		return 0
+	fi
+
+	local configured enabled active passwall_socks cache state guard_state guard_reason
+	configured="$(uci -q get 'passwall.@global[0].node' 2>/dev/null || true)"
+	enabled="$(uci -q get 'passwall.@global[0].enabled' 2>/dev/null || echo 0)"
+	active=""
+	passwall_socks=""
+	cache="/tmp/etc/passwall/var"
+	guard_state="unknown"
+	guard_reason="guard_state_unavailable"
+
+	# PassWall sets ACL_GLOBAL_node only after its selected global node is started.
+	# Read scalar markers; never source or eval this runtime cache.
+	if [ -r "$cache" ]; then
+		active="$(sed -n "s/^ACL_GLOBAL_node='\\([A-Za-z0-9_-][A-Za-z0-9_-]*\\)'$/\\1/p" "$cache" | tail -n 1)"
+		passwall_socks="$(sed -n "s/^GLOBAL_SOCKS_server='\\([0-9.]*\\):\\([0-9][0-9]*\\)'$/\\1:\\2/p" "$cache" | tail -n 1)"
+	fi
+	if [ -r /var/run/knot-resolver/passwall-guard.state ]; then
+		guard_state="$(sed -n 's/^state=//p' /var/run/knot-resolver/passwall-guard.state | tail -n 1)"
+		guard_reason="$(sed -n 's/^reason=//p' /var/run/knot-resolver/passwall-guard.state | tail -n 1)"
+	fi
+
+	case "$configured" in *[!A-Za-z0-9_-]*|'') configured="" ;; esac
+	case "$active" in *[!A-Za-z0-9_-]*|'') active="" ;; esac
+	case "$passwall_socks" in *[!0-9.:]*|'') passwall_socks="" ;; esac
+	case "$guard_state" in *[!A-Za-z_-]*|'') guard_state="unknown" ;; esac
+	case "$guard_reason" in *[!A-Za-z0-9_-]*|'') guard_reason="unknown" ;; esac
+
+	state="pending"
+	if [ "$enabled" != "1" ]; then
+		state="disabled"
+	elif [ -n "$configured" ] && [ "$active" = "$configured" ]; then
+		state="synced"
+	elif [ -n "$active" ] && [ -n "$configured" ]; then
+		state="mismatch"
+	fi
+
+	printf '{"installed":true,"enabled":%s,"configured_node":"%s","active_node":"%s","socks_server":"%s","sync_state":"%s","guard_state":"%s","guard_reason":"%s"}\n' \
+		"$([ "$enabled" = "1" ] && echo true || echo false)" "$configured" "$active" "$passwall_socks" "$state" "$guard_state" "$guard_reason"
+}
+service_action() {
+	local action rc
+	action="$1"
+	case "$action" in start|stop|restart) ;; *) printf '%s\n' '{"error":"invalid_service_action"}'; return 1 ;; esac
+	if /etc/init.d/knot-resolver "$action" >/dev/null 2>&1; then
+		rc=0
+	else
+		rc=$?
+	fi
+	printf '{"action":"%s","exit_code":%s}\n' "$action" "$rc"
+	return 0
+}
+
+query_events() {
+	local limit events
+	limit="$(uci -q get knot-resolver.main.query_log_limit 2>/dev/null || echo 2000)"
+	case "$limit" in ''|*[!0-9]*) limit=2000 ;; esac
+	[ "$limit" -gt 2000 ] && limit=2000
+	[ "$limit" -lt 1 ] && limit=1
+	[ -r "$EVENT_FILE" ] || {
+		printf '%s\n' '{"events":[]}'
+		return 0
+	}
+	events="$(tail -n "$limit" "$EVENT_FILE" | sed '$!s/$/,/')"
+	[ -n "$events" ] || {
+		printf '%s\n' '{"events":[]}'
+		return 0
+	}
+	printf '{"events":[%s]}\n' "$events"
+}
+
+socks5_status() {
+	local enabled host port domain
+	enabled="$(uci -q get knot-resolver.standby.enabled 2>/dev/null || echo 0)"
+	host="$(uci -q get knot-resolver.standby.host 2>/dev/null || true)"
+	port="$(uci -q get knot-resolver.standby.port 2>/dev/null || echo 1080)"
+	domain="$(uci -q get knot-resolver.standby.probe_domain 2>/dev/null || echo www.iana.org)"
+	case "$host" in *[!0-9.]* ) host="" ;; esac
+	case "$port" in *[!0-9]* ) port="1080" ;; esac
+	case "$domain" in *[!A-Za-z0-9.-]* ) domain="" ;; esac
+	[ "$enabled" = "1" ] || enabled="false"
+	[ "$enabled" = "false" ] || enabled="true"
+	printf '{"enabled":%s,"host":"%s","port":"%s","probe_domain":"%s","udp_probe":"not_run"}\n' \
+		"$enabled" "$host" "$port" "$domain"
+}
+
+probe_passwall_udp() {
+	local cache socks host port configured active active_after
+	cache="/tmp/etc/passwall/var"
+	[ -r "$cache" ] || {
+		printf '%s\n' '{"udp_associate":"unavailable","reason":"passwall_runtime_cache_missing"}'
+		return 0
+	}
+	configured="$(uci -q get 'passwall.@global[0].node' 2>/dev/null || true)"
+	active="$(sed -n "s/^ACL_GLOBAL_node='\\([A-Za-z0-9_-][A-Za-z0-9_-]*\\)'$/\\1/p" "$cache" | tail -n 1)"
+	case "$configured" in *[!A-Za-z0-9_-]*|'') configured="" ;; esac
+	case "$active" in *[!A-Za-z0-9_-]*|'') active="" ;; esac
+	[ -n "$configured" ] && [ "$active" = "$configured" ] || {
+		printf '%s\n' '{"udp_associate":"blocked","reason":"passwall_selected_node_not_synchronized"}'
+		return 0
+	}
+	socks="$(sed -n "s/^GLOBAL_SOCKS_server='\\([0-9.]*\\):\\([0-9][0-9]*\\)'$/\\1:\\2/p" "$cache" | tail -n 1)"
+	case "$socks" in *[!0-9.:]*|'') socks="" ;; esac
+	[ -n "$socks" ] || {
+		printf '%s\n' '{"udp_associate":"unavailable","reason":"passwall_global_socks_not_running"}'
+		return 0
+	}
+	host="$(printf '%s' "$socks" | cut -d: -f1)"
+	port="$(printf '%s' "$socks" | cut -d: -f2)"
+	[ -x "$SOCKS_PROBE" ] || {
+		printf '%s\n' '{"udp_associate":"unavailable","reason":"probe_helper_missing"}'
+		return 0
+	}
+	if "$SOCKS_PROBE" "$host" "$port" "www.iana.org" 5 >/dev/null 2>&1; then
+		active_after="$(sed -n "s/^ACL_GLOBAL_node='\\([A-Za-z0-9_-][A-Za-z0-9_-]*\\)'$/\\1/p" "$cache" | tail -n 1)"
+		if [ "$active_after" = "$active" ]; then
+			printf '%s\n' '{"udp_associate":"passed","root_dns_udp":"passed","recursive_dns":"passed","transport":"udp","reason":"passwall_selected_node_iterative_udp_recursion_succeeded"}'
+		else
+			printf '%s\n' '{"udp_associate":"blocked","reason":"passwall_node_changed_during_probe"}'
+		fi
+	else
+		printf '%s\n' '{"udp_associate":"failed","recursive_dns":"failed","reason":"passwall_selected_node_udp_probe_failed"}'
+	fi
+}
+
+probe_socks5_udp() {
+	local enabled host port username password domain
+	enabled="$(uci -q get knot-resolver.standby.enabled 2>/dev/null || echo 0)"
+	[ "$enabled" = "1" ] || {
+		printf '%s\n' '{"udp_associate":"skipped","reason":"standby_disabled"}'
+		return 0
+	}
+	host="$(uci -q get knot-resolver.standby.host 2>/dev/null || true)"
+	port="$(uci -q get knot-resolver.standby.port 2>/dev/null || echo 1080)"
+	username="$(uci -q get knot-resolver.standby.username 2>/dev/null || true)"
+	password="$(uci -q get knot-resolver.standby.password 2>/dev/null || true)"
+	domain="$(uci -q get knot-resolver.standby.probe_domain 2>/dev/null || echo www.iana.org)"
+	[ -x "$SOCKS_PROBE" ] || {
+		printf '%s\n' '{"udp_associate":"unavailable","reason":"probe_helper_missing"}'
+		return 1
+	}
+	case "$port" in ''|*[!0-9]*) printf '%s\n' '{"udp_associate":"failed","reason":"invalid_port"}'; return 1 ;; esac
+	if KNOT_SOCKS_USERNAME="$username" KNOT_SOCKS_PASSWORD="$password" \
+		"$SOCKS_PROBE" "$host" "$port" "$domain" 5 >/dev/null 2>&1; then
+		printf '%s\n' '{"udp_associate":"passed","root_dns_udp":"passed","recursive_dns":"passed","transport":"udp","reason":"iterative_udp_recursion_succeeded"}'
+	else
+		printf '%s\n' '{"udp_associate":"failed","recursive_dns":"failed","reason":"udp_associate_or_recursive_probe_failed"}'
+	fi
+}
+
+case "${1:-}" in
+  list)
+    printf '%s\n' '{"diagnose":{},"probe_local":{},"passwall_status":{},"socks5_status":{},"probe_socks5_udp":{},"probe_passwall_udp":{},"query_events":{},"service_start":{},"service_stop":{},"service_restart":{}}'
+    exit 0
+    ;;
+  call)
+    method="${2:-}"
+    input="$(cat)"
+    case "$input" in
+      ""|"{}") ;;
+      *) printf '%s\n' '{"error":"invalid_arguments"}'; exit 1 ;;
+    esac
+    case "$method" in
+      diagnose)
+        exec "$DIAGNOSE"
+        ;;
+      service_start)
+        service_action start
+        ;;
+      service_stop)
+        service_action stop
+        ;;
+      service_restart)
+        service_action restart
+        ;;
+      passwall_status)
+        passwall_status
+        ;;
+      query_events)
+        query_events
+        ;;
+      socks5_status)
+        socks5_status
+        ;;
+      probe_socks5_udp)
+        probe_socks5_udp
+        ;;
+      probe_passwall_udp)
+        probe_passwall_udp
+        ;;
+      probe_local)
+        [ -x "$DIAGNOSE" ] || {
+          printf '%s\n' '{"error":"diagnostic_backend_missing"}'
+          exit 1
+        }
+        udp="unavailable"
+        tcp="unavailable"
+        if command -v kdig >/dev/null 2>&1; then
+          if kdig -4 @127.0.0.1 -p 5703 example.com A +time=2 +retry=0 +short 2>/dev/null | grep -q '[0-9]'; then
+            udp="passed"
+          else
+            udp="failed"
+          fi
+          if kdig -4 @127.0.0.1 -p 5703 example.com A +tcp +time=2 +retry=0 +short 2>/dev/null | grep -q '[0-9]'; then
+            tcp="passed"
+          else
+            tcp="failed"
+          fi
+        fi
+        printf '{"udp_query":"%s","tcp_query":"%s","probe_tool":"%s"}\n' \
+          "$udp" "$tcp" "$(command -v kdig 2>/dev/null || echo unavailable)"
+        ;;
+      *)
+        printf '%s\n' '{"error":"method_not_found"}'
+        exit 1
+        ;;
+    esac
+    ;;
+  *)
+    exit 1
+    ;;
+esac

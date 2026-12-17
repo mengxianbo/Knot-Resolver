@@ -2,7 +2,7 @@ name: OpenWrt 24.10.8 x86_64 IPK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "feature/full-spec-implementation", "feature/complete-dns-backend", "feature/knot-resolver-runtime-backend" ]
     paths:
       - "package/**"
       - "root/**"
@@ -10,13 +10,14 @@ on:
       - ".github/workflows/build.yml"
       - "SPEC.md"
       - "README.md"
+      - "tests/**"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: knot-resolver-openwrt-build
+  group: knot-resolver-openwrt-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -29,7 +30,7 @@ jobs:
       - name: Install host dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang flex g++ gawk gcc-multilib gettext git libncurses-dev libssl-dev python3 python3-setuptools rsync unzip zlib1g-dev file wget curl xz-utils zstd
+          sudo apt-get install -y build-essential clang flex g++ gawk gcc-multilib gettext git libncurses-dev libssl-dev python3 python3-setuptools lua5.1 lua-socket protobuf-compiler protobuf-c-compiler rsync unzip zlib1g-dev file wget curl xz-utils zstd
 
       - name: Download OpenWrt 24.10.8 x86_64 SDK
         run: |
@@ -42,26 +43,49 @@ jobs:
       - name: Prepare feeds and package
         run: |
           cd sdk
-          # LuCI's lucihttp ucode binding needs ucode headers from the OpenWrt base feed.
-          # The SDK tarball does not contain that feed's source packages by default.
           ./scripts/feeds update base luci packages
           ./scripts/feeds install -a
           ./scripts/feeds install ucode libucode
           mkdir -p package/luci-app-knot-resolver
           cp -a "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/." package/luci-app-knot-resolver/
+          chmod 0755 package/luci-app-knot-resolver/root/etc/uci-defaults/99-knot-resolver-disable-stock-kresd
+          chmod 0755 package/luci-app-knot-resolver/root/etc/init.d/knot-resolver
+          chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/diagnose
+          chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/rpcd/knot-resolver
+          chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/socks5-udp-probe
+          chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-collector
+          chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-ringbuffer
+          chmod 0755 package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/passwall-guard
           make defconfig
-
-          # The SDK's knot-resolver feed package enables optional dnstap by default.
-          # dnstap requires host protoc/protoc-c, which is unrelated to this LuCI
-          # integration build. Disable only that optional feature; keep Knot Resolver.
+          # Enable the official Knot Resolver dnstap module for real query/answer telemetry.
+          # The official package declares protobuf-c/host as its build dependency.
           sed -i '/^CONFIG_PACKAGE_knot-resolver_dnstap=/d; /^# CONFIG_PACKAGE_knot-resolver_dnstap is not set$/d' .config
-          echo '# CONFIG_PACKAGE_knot-resolver_dnstap is not set' >> .config
-          if grep -q '^CONFIG_PACKAGE_knot-resolver_dnstap=y$' .config; then
-            echo "ERROR: optional knot-resolver dnstap is still enabled"
-            exit 1
-          fi
+          echo 'CONFIG_PACKAGE_knot-resolver_dnstap=y' >> .config
+          make defconfig
+          grep -q '^CONFIG_PACKAGE_knot-resolver_dnstap=y$' .config
 
-      - name: Compile LuCI package
+      - name: Validate shell scripts and UI
+        run: |
+          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/diagnose"
+          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-collector"
+          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/dnstap-ringbuffer"
+          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/passwall-guard"
+          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/uci-defaults/99-knot-resolver-disable-stock-kresd"
+          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/etc/init.d/knot-resolver"
+          sh -n "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/rpcd/knot-resolver"
+          luac5.1 -p "$GITHUB_WORKSPACE/package/luci-app-knot-resolver/root/usr/libexec/knot-resolver/socks5-udp-probe"
+          cd "$GITHUB_WORKSPACE"
+          python3 tests/test-socks5-udp-probe.py
+          sh tests/test-diagnose.sh
+          sh tests/test-dnstap-ringbuffer.sh
+          sh tests/test-passwall-guard.sh
+          python3 -m json.tool package/luci-app-knot-resolver/root/usr/share/luci/menu.d/luci-app-knot-resolver.json > /dev/null
+          python3 -m json.tool package/luci-app-knot-resolver/root/usr/share/rpcd/acl.d/luci-app-knot-resolver.json > /dev/null
+          node --check package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/overview.js
+          node --check package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/settings.js
+          node --check package/luci-app-knot-resolver/htdocs/luci-static/resources/view/knot-resolver/queries.js
+
+      - name: Compile LuCI package and runtime dependencies
         run: |
           cd sdk
           make package/luci-app-knot-resolver/compile V=s
@@ -69,13 +93,14 @@ jobs:
       - name: Collect IPK
         run: |
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          find sdk/bin/packages -type f -name 'luci-app-knot-resolver*.ipk' -exec cp -v {} "$GITHUB_WORKSPACE/dist/" \;
-          test -n "$(find "$GITHUB_WORKSPACE/dist" -name '*.ipk' -print -quit)"
+          find sdk/bin/packages -type f \( -name 'luci-app-knot-resolver*.ipk' -o -name 'dnstap*.ipk' \) -exec cp -v {} "$GITHUB_WORKSPACE/dist/" \;
+          test -n "$(find "$GITHUB_WORKSPACE/dist" -name 'luci-app-knot-resolver*.ipk' -print -quit)"
+          test -n "$(find "$GITHUB_WORKSPACE/dist" -name 'dnstap*.ipk' -print -quit)"
 
-      - name: Upload IPK artifact
+      - name: Upload IPK artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: luci-app-knot-resolver-openwrt-24.10.8-x86_64
+          name: knot-resolver-openwrt-24.10.8-x86_64
           path: dist/*.ipk
           if-no-files-found: error
           retention-days: 30
