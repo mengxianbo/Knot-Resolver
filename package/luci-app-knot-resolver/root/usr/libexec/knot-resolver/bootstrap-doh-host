@@ -2,7 +2,7 @@
 # Resolve a DoH endpoint hostname using AliDNS's HTTPS JSON API over pinned TLS.
 # This is an encrypted bootstrap control-plane request, never ordinary DNS.
 set -eu
-HOST="\${1:-}"
+HOST="${1:-}"
 case "$HOST" in
   doh.pub) ;;
   *) echo "untrusted bootstrap hostname" >&2; exit 2 ;;
