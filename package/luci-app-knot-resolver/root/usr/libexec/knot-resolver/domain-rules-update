@@ -9,6 +9,7 @@ CONTROL="${KNOT_RULES_CONTROL:-/var/run/knot-resolver/control.sock}"
 DOMESTIC_DEFAULT=https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/direct-list.txt
 FOREIGN_DEFAULT=https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/proxy-list.txt
 mkdir -p "$BASE"
+chmod 0755 "$BASE"
 mkdir -p "$(dirname "$STATUS")"
 umask 077
 
@@ -105,6 +106,8 @@ printf '%s\n' "$HASH" > "$STAGE/content.sha256"
 printf '%s\n' "$DC" > "$STAGE/domestic.count"
 printf '%s\n' "$FC" > "$STAGE/foreign.count"
 rm -f "$STAGE/domestic.raw" "$STAGE/foreign.raw" "$STAGE/conflicts"
+chmod 0755 "$STAGE"
+chmod 0644 "$STAGE"/*.txt "$STAGE"/*.source "$STAGE"/*.sha256 "$STAGE"/*.count
 GEN="$BASE/gen-$HASH"
 if [ -d "$GEN" ]; then rm -rf "$STAGE"; else mv "$STAGE" "$GEN"; fi
 OLD="$(readlink "$BASE/current" 2>/dev/null || true)"
