@@ -100,6 +100,17 @@ fetch_one() {
 [ "${1:-}" = "--status" ] && { cat "$STATUS" 2>/dev/null || cat "$PERSIST_STATUS" 2>/dev/null || printf '{"result":"never_updated"}\n'; exit 0; }
 [ "${1:-}" = "--update" ] || [ "${1:-}" = "--boot" ] || { echo "usage: $0 --update|--boot|--status" >&2; exit 2; }
 MODE="$1"
+LOCK="$BASE/.update.lock"
+STAGE=""
+if ! mkdir "$LOCK" 2>/dev/null; then
+  logger -t knot-resolver-rules "another domain rule update is already running"
+  exit 0
+fi
+cleanup() {
+  [ -n "$STAGE" ] && rm -rf "$STAGE"
+  rmdir "$LOCK" 2>/dev/null || true
+}
+trap cleanup EXIT HUP INT TERM
 DOMESTIC_URL="$(uci -q get knot-resolver.rules.domestic_url 2>/dev/null || echo "$DOMESTIC_DEFAULT")"
 FOREIGN_URL="$(uci -q get knot-resolver.rules.foreign_url 2>/dev/null || echo "$FOREIGN_DEFAULT")"
 STAGE="$(mktemp -d "$BASE/.staging.XXXXXX")"
