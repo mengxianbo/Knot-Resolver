@@ -1,8 +1,17 @@
 #!/bin/sh
-# Install one idempotent periodic rule refresh job; never alter unrelated cron entries.
 CRON=/etc/crontabs/root
-LINE='17 */12 * * * /usr/libexec/knot-resolver/domain-rules-update --update >/dev/null 2>&1'
+HOURS="$(uci -q get knot-resolver.rules.interval_hours 2>/dev/null || echo 12)"
+case "$HOURS" in
+  6) SCHEDULE='17 */6 * * *' ;;
+  12) SCHEDULE='17 */12 * * *' ;;
+  24) SCHEDULE='17 3 * * *' ;;
+  *) SCHEDULE='17 */12 * * *' ;;
+esac
+LINE="$SCHEDULE /usr/libexec/knot-resolver/domain-rules-update --update >/dev/null 2>&1"
 touch "$CRON"
-grep -Fqx "$LINE" "$CRON" || printf '%s\n' "$LINE" >> "$CRON"
+grep -v '/usr/libexec/knot-resolver/domain-rules-update --update' "$CRON" > "$CRON.knot.tmp" || true
+printf '%s\n' "$LINE" >> "$CRON.knot.tmp"
+cat "$CRON.knot.tmp" > "$CRON"
+rm -f "$CRON.knot.tmp"
 /etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1 || true
 exit 0
