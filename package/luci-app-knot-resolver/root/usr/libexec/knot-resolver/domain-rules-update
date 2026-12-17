@@ -1,11 +1,11 @@
 #!/bin/sh
 # Atomic, fail-safe domain rules updater. HTTPS certificate validation is enabled.
 set -eu
-BASE=/var/lib/knot-resolver/rules
-STAGE="$BASE/.staging.$$"
-STATUS=/var/run/knot-resolver/domain-rules-status.json
-PERSIST_STATUS=/var/lib/knot-resolver/rules/status.json
-CONTROL=/var/run/knot-resolver/control.sock
+BASE="${KNOT_RULES_BASE:-/var/lib/knot-resolver/rules}"
+STAGE="$BASE/.staging.$"
+STATUS="${KNOT_RULES_STATUS:-/var/run/knot-resolver/domain-rules-status.json}"
+PERSIST_STATUS="$BASE/status.json"
+CONTROL="${KNOT_RULES_CONTROL:-/var/run/knot-resolver/control.sock}"
 DOMESTIC_DEFAULT=https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/direct-list.txt
 FOREIGN_DEFAULT=https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/proxy-list.txt
 mkdir -p "$BASE"
@@ -55,7 +55,9 @@ normalize() {
       print d
     }
     END { if (bad) exit 2 }
-  ' "$1" | sort -u
+  ' "$1" > "$1.normalized" || { rm -f "$1.normalized"; return 1; }
+  sort -u "$1.normalized"
+  rm -f "$1.normalized"
 }
 fetch_one() {
   url="$1"; out="$2"
