@@ -24,9 +24,12 @@ while [ "$#" -gt 0 ]; do
 done
 case "$url" in
   *direct-list.txt)
-    if [ "\${KNOT_TEST_BAD:-0}" = 1 ]; then printf '%s\n' 'not a valid domain!' > "$out"
+    if [ "${KNOT_TEST_BAD:-0}" = 1 ]; then printf '%s\n' 'not a valid domain!' > "$out"
     else i=1; while [ "$i" -le 1001 ]; do printf 'cn%04d.example\n' "$i"; i=$((i+1)); done > "$out"; fi ;;
-  *proxy-list.txt) i=1; while [ "$i" -le 1001 ]; do printf 'foreign%04d.example\n' "$i"; i=$((i+1)); done > "$out" ;;
+  *proxy-list.txt)
+    i=1; while [ "$i" -le 1001 ]; do printf 'foreign%04d.example\n' "$i"; i=$((i+1)); done > "$out"
+    [ "${KNOT_TEST_CONFLICT:-0}" = 1 ] && printf '%s\n' 'cn0001.example' >> "$out"
+    ;;
   *) exit 1 ;;
 esac
 MOCK
@@ -50,4 +53,10 @@ if KNOT_TEST_BAD=1 sh "$UPDATER" --boot; then
 fi
 test "$(readlink "$TMP/rules/current")" = "$OLD"
 grep -q '"result":"failed"' "$TMP/status.json"
+if KNOT_TEST_CONFLICT=1 sh "$UPDATER" --boot; then :; else
+  echo "overlapping rules should be accepted with deterministic conflict reporting" >&2
+  exit 1
+fi
+grep -qx 'cn0001.example' "$TMP/rules/current/conflicts.txt"
+grep -q '"conflict_count":1' "$TMP/status.json"
 echo "Domain rules atomic update test: PASS"
