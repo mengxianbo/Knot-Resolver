@@ -32,7 +32,7 @@ GitHub Actions 构建 OpenWrt 24.10.8 x86_64 IPK。编译成功仅证明软件�
 - 国内 DoH 使用阿里 DNS（`dns.alidns.com`）与 DNSPod（`doh.pub`）两个 HTTPS 端点；DoH 代理使用系统 CA bundle，HTTPS URL 的主机名用于 SNI/证书校验。阿里端点使用固定 bootstrap IP；DNSPod 端点通过阿里 DNS 的 HTTPS JSON API 动态获取 A 记录后写入 hosts，避免使用 DNSPod 已停止公开提供的固定 IP 接入方式。
 - Knot Resolver 5.7 的上游策略层没有 RFC 8484 DoH 客户端接口，因此软件包使用独立的 `https-dns-proxy` 进程作为 DoH 传输适配层，Knot Resolver 只向其 loopback DNS 端口转发国内分类查询。
 - 默认分类数据源为 Loyalsoldier/v2ray-rules-dat 的 `direct-list.txt` 与 `proxy-list.txt`。来源 URL 可在 LuCI 中查看/配置；下载仅允许该项目的 raw.githubusercontent.com 与 jsdelivr 镜像地址。
-- 分类采用最长匹配后缀优先。上游列表存在重叠时，最具体规则决定分类；相同最具体域名同时出现在国内和国外集合时，该域名 fail-closed，并在规则状态中计入冲突项。
-- 无规则命中的域名 fail-closed。规则更新经 HTTPS/DoH 引导下载、格式与数量校验、冲突统计、SHA-256 记录及原子切换；运行时重载失败则回滚 last-known-good。
+- 分类采用最长匹配后缀优先；`full:` 条目作为精确域名规则并优先于后缀规则。上游列表存在重叠时，最具体规则决定分类；相同优先级域名同时出现在国内和国外集合时，该域名 fail-closed，并在规则状态中计入冲突项。
+- 无规则命中的域名 fail-closed。当前上游的 `regexp:` 条目暂不执行，数量会显示在 LuCI 状态中；仅匹配这些正则的域名会作为未知域名阻断，不会被错误地送往任一出口。规则更新经 HTTPS/DoH 引导下载、格式与数量校验、冲突统计、SHA-256 记录及原子切换；运行时重载失败则回滚 last-known-good。
 - 本规则源是第三方社区维护列表，适合按网络策略分流，不是对域名物理归属或实际服务器所在地的证明。用户可在 LuCI 中调整可信来源 URL（目前受允许的来源主机范围约束）。
 
