@@ -2,7 +2,7 @@
 # Atomic, fail-safe domain rules updater. HTTPS certificate validation is enabled.
 set -eu
 BASE="${KNOT_RULES_BASE:-/var/lib/knot-resolver/rules}"
-STAGE="$BASE/.staging.$"
+STAGE=""
 STATUS="${KNOT_RULES_STATUS:-/var/run/knot-resolver/domain-rules-status.json}"
 PERSIST_STATUS="$BASE/status.json"
 CONTROL="${KNOT_RULES_CONTROL:-/var/run/knot-resolver/control.sock}"
@@ -67,7 +67,7 @@ fetch_one() {
     --connect-timeout 15 --max-time 180 --retry 2 --retry-delay 2 "$url" -o "$out" || {
       case "$url" in
         https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/*)
-          fallback="https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/\${url##*/}"
+          fallback="https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/${url##*/}"
           curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
             --doh-url https://dns.alidns.com/dns-query --resolve dns.alidns.com:443:223.5.5.5 \
             --connect-timeout 15 --max-time 180 --retry 1 "$fallback" -o "$out" || fail "https_download_failed" ;;
@@ -82,7 +82,7 @@ fetch_one() {
 MODE="$1"
 DOMESTIC_URL="$(uci -q get knot-resolver.rules.domestic_url 2>/dev/null || echo "$DOMESTIC_DEFAULT")"
 FOREIGN_URL="$(uci -q get knot-resolver.rules.foreign_url 2>/dev/null || echo "$FOREIGN_DEFAULT")"
-rm -rf "$STAGE"; mkdir -p "$STAGE"
+STAGE="$(mktemp -d "$BASE/.staging.XXXXXX")"
 fetch_one "$DOMESTIC_URL" "$STAGE/domestic.raw"
 fetch_one "$FOREIGN_URL" "$STAGE/foreign.raw"
 normalize "$STAGE/domestic.raw" > "$STAGE/domestic.txt" || fail "invalid_domestic_rule_format"
