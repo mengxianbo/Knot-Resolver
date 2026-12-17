@@ -91,9 +91,9 @@ local function classify(name)
 end
 
 local function is_local(name)
-    return name == 'localhost' or name:sub(-4) == '.lan' or
-           name:sub(-10) == '.home.arpa' or name:sub(-6) == '.local' or
-           name:sub(-13) == '.in-addr.arpa' or name:sub(-9) == '.ip6.arpa'
+    return name == 'localhost' or name:sub(-10) == '.localhost' or
+           name:sub(-4) == '.lan' or name:sub(-10) == '.home.arpa' or
+           name:sub(-6) == '.local'
 end
 
 load_rules()
