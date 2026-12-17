@@ -54,10 +54,8 @@ return view.extend({
 		o.default = 'https://doh.pub/dns-query';
 		o.rmempty = false;
 
-		o = s.option(form.Value, 'secondary_ip', 'DNSPod 引导 IP');
-		o.default = '1.12.12.12';
-		o.datatype = 'ip4addr';
-		o.rmempty = false;
+		o = s.option(form.DummyValue, '_secondary_bootstrap', 'DNSPod 引导');
+		o.cfgvalue = function() { return '通过阿里 DNS 的 HTTPS JSON API 动态解析 doh.pub，并保留 doh.pub 的 TLS 主机名校验。'; };
 
 		o = s.option(form.DummyValue, '_doh_status', 'DoH 运行探测');
 		o.cfgvalue = function() {
