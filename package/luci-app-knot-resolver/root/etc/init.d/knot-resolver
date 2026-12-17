@@ -13,6 +13,9 @@ DNSTAP_SOCKET=/var/run/knot-resolver/dnstap.sock
 DNSTAP_RUN_DIR=/var/run/knot-resolver
 DNSTAP_LOG_DIR=/var/log/knot-resolver
 PASSWALL_GUARD=/usr/libexec/knot-resolver/passwall-guard
+RULE_UPDATER=/usr/libexec/knot-resolver/domain-rules-update
+DOH_PROXY=/usr/sbin/https-dns-proxy
+HOSTS_FILE=/etc/hosts
 UCI_CONFIG=knot-resolver
 
 start_service() {
