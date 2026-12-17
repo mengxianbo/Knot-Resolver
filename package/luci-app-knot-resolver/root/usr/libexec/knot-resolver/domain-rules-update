@@ -23,6 +23,7 @@ json_status() {
     domestic_count="$(cat "$BASE/current/domestic.count" 2>/dev/null || echo 0)"
     foreign_count="$(cat "$BASE/current/foreign.count" 2>/dev/null || echo 0)"
     hash="$(cat "$BASE/current/content.sha256" 2>/dev/null || true)"
+    CONFLICT_COUNT="$(cat "$BASE/current/conflict.count" 2>/dev/null || echo 0)"
   fi
   printf '{"result":"%s","reason":"%s","domestic_count":%s,"foreign_count":%s,"sha256":"%s","domestic_source":"%s","foreign_source":"%s","conflict_count":%s,"fetched_at":"%s","activated_at":"%s"}\n' \
     "$result" "$reason" "$domestic_count" "$foreign_count" "$hash" "$domestic_source" "$foreign_source" "$CONFLICT_COUNT" "$fetched" "$activated" > "$STATUS.tmp"
@@ -112,6 +113,7 @@ printf '%s\n' "$FOREIGN_URL" > "$STAGE/foreign.source"
 printf '%s\n' "$HASH" > "$STAGE/content.sha256"
 printf '%s\n' "$DC" > "$STAGE/domestic.count"
 printf '%s\n' "$FC" > "$STAGE/foreign.count"
+printf '%s\n' "$CONFLICT_COUNT" > "$STAGE/conflict.count"
 rm -f "$STAGE/domestic.raw" "$STAGE/foreign.raw"
 chmod 0755 "$STAGE"
 chmod 0644 "$STAGE"/*.txt "$STAGE"/*.source "$STAGE"/*.sha256 "$STAGE"/*.count
