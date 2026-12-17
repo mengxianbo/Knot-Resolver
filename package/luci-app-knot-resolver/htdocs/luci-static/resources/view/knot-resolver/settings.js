@@ -93,7 +93,7 @@ return view.extend({
 		o.cfgvalue = function() {
 			return getRulesStatus().then(function(v) {
 				return '结果：' + (v.result || '未知') + '；国内：' + (v.domestic_count || 0) +
-					'；国外：' + (v.foreign_count || 0) + '；SHA256：' + (v.sha256 || '无');
+					'；国外：' + (v.foreign_count || 0) + '；冲突项：' + (v.conflict_count || 0) + '；SHA256：' + (v.sha256 || '无');
 			}).catch(function() { return '尚无有效规则或状态不可用'; });
 		};
 
