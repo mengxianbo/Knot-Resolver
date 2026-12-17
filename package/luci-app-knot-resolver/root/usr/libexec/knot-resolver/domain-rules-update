@@ -17,15 +17,17 @@ SKIPPED_REGEX_COUNT=0
 
 json_status() {
   local result="$1" reason="$2" domestic_count="$3" foreign_count="$4" hash="$5" fetched="$6" activated="$7"
-  local domestic_source foreign_source
-  domestic_source="$(cat "$BASE/current/domestic.source" 2>/dev/null || true)"
-  foreign_source="$(cat "$BASE/current/foreign.source" 2>/dev/null || true)"
-  if [ "$result" = "failed" ] && [ -L "$BASE/current" ]; then
-    domestic_count="$(cat "$BASE/current/domestic.count" 2>/dev/null || echo 0)"
-    foreign_count="$(cat "$BASE/current/foreign.count" 2>/dev/null || echo 0)"
-    hash="$(cat "$BASE/current/content.sha256" 2>/dev/null || true)"
-    CONFLICT_COUNT="$(cat "$BASE/current/conflict.count" 2>/dev/null || echo 0)"
-    SKIPPED_REGEX_COUNT="$(cat "$BASE/current/regex-skipped.count" 2>/dev/null || echo 0)"
+  local domestic_source foreign_source active_id active_path
+  active_id="$(cat "$BASE/current" 2>/dev/null || true)"
+  case "$active_id" in gen-[0-9a-f]*) active_path="$BASE/$active_id" ;; *) active_path="" ;; esac
+  domestic_source="$(cat "$active_path/domestic.source" 2>/dev/null || true)"
+  foreign_source="$(cat "$active_path/foreign.source" 2>/dev/null || true)"
+  if [ "$result" = "failed" ] && [ -n "$active_path" ]; then
+    domestic_count="$(cat "$active_path/domestic.count" 2>/dev/null || echo 0)"
+    foreign_count="$(cat "$active_path/foreign.count" 2>/dev/null || echo 0)"
+    hash="$(cat "$active_path/content.sha256" 2>/dev/null || true)"
+    CONFLICT_COUNT="$(cat "$active_path/conflict.count" 2>/dev/null || echo 0)"
+    SKIPPED_REGEX_COUNT="$(cat "$active_path/regex-skipped.count" 2>/dev/null || echo 0)"
   fi
   printf '{"result":"%s","reason":"%s","domestic_count":%s,"foreign_count":%s,"sha256":"%s","domestic_source":"%s","foreign_source":"%s","conflict_count":%s,"skipped_regex_count":%s,"fetched_at":"%s","activated_at":"%s"}\n' \
     "$result" "$reason" "$domestic_count" "$foreign_count" "$hash" "$domestic_source" "$foreign_source" "$CONFLICT_COUNT" "$SKIPPED_REGEX_COUNT" "$fetched" "$activated" > "$STATUS.tmp"
@@ -133,8 +135,9 @@ chmod 0755 "$STAGE"
 chmod 0644 "$STAGE"/*.txt "$STAGE"/*.source "$STAGE"/*.sha256 "$STAGE"/*.count
 GEN="$BASE/gen-$HASH"
 if [ -d "$GEN" ]; then rm -rf "$STAGE"; else mv "$STAGE" "$GEN"; fi
-OLD="$(readlink "$BASE/current" 2>/dev/null || true)"
-ln -s "gen-$HASH" "$BASE/current.new"
+OLD="$(cat "$BASE/current" 2>/dev/null || true)"
+printf '%s\n' "gen-$HASH" > "$BASE/current.new"
+chmod 0644 "$BASE/current.new"
 mv -f "$BASE/current.new" "$BASE/current"
 FETCHED="$(date -u +%FT%TZ)"
 # A stopped resolver reads the new generation at next startup. If kresd is
@@ -143,12 +146,19 @@ if [ "$MODE" = "--update" ] && pidof kresd >/dev/null 2>&1; then
   WAIT=0
   while [ ! -S "$CONTROL" ] && [ "$WAIT" -lt 20 ]; do sleep 1; WAIT=$((WAIT + 1)); done
   if [ ! -S "$CONTROL" ]; then
-    [ -n "$OLD" ] && { ln -s "$OLD" "$BASE/current.rollback"; mv -f "$BASE/current.rollback" "$BASE/current"; } || rm -f "$BASE/current"
+    if [ -n "$OLD" ]; then printf '%s\n' "$OLD" > "$BASE/current.rollback"; chmod 0644 "$BASE/current.rollback"; mv -f "$BASE/current.rollback" "$BASE/current"; else rm -f "$BASE/current"; fi
     fail "resolver_control_socket_unavailable"
   fi
   REPLY="$(printf 'knot_domain_rules_reload()\n' | socat -T 5 - "UNIX-CONNECT:$CONTROL" 2>&1 || true)"
   case "$REPLY" in *domain_rules_reloaded*) ;;
-    *) [ -n "$OLD" ] && { ln -s "$OLD" "$BASE/current.rollback"; mv -f "$BASE/current.rollback" "$BASE/current"; printf 'knot_domain_rules_reload()\n' | socat -T 5 - "UNIX-CONNECT:$CONTROL" >/dev/null 2>&1 || true; } || rm -f "$BASE/current"; fail "resolver_reload_failed" ;;
+    *)
+      if [ -n "$OLD" ]; then
+        printf '%s\n' "$OLD" > "$BASE/current.rollback"; chmod 0644 "$BASE/current.rollback"; mv -f "$BASE/current.rollback" "$BASE/current"
+        printf 'knot_domain_rules_reload()\n' | socat -T 5 - "UNIX-CONNECT:$CONTROL" >/dev/null 2>&1 || true
+      else
+        rm -f "$BASE/current"
+      fi
+      fail "resolver_reload_failed" ;;
   esac
 fi
 ACTIVATED="$(date -u +%FT%TZ)"
