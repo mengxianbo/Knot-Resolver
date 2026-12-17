@@ -214,6 +214,15 @@ case "${1:-}" in
       query_events)
         query_events
         ;;
+      domain_rules_status)
+        domain_rules_status
+        ;;
+      domain_rules_update)
+        domain_rules_update
+        ;;
+      doh_status)
+        doh_status
+        ;;
       socks5_status)
         socks5_status
         ;;
