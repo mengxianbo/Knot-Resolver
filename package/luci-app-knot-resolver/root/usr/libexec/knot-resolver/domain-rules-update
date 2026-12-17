@@ -114,9 +114,15 @@ OLD="$(readlink "$BASE/current" 2>/dev/null || true)"
 ln -s "gen-$HASH" "$BASE/current.new"
 mv -f "$BASE/current.new" "$BASE/current"
 FETCHED="$(date -u +%FT%TZ)"
-# During first boot there is no resolver control socket yet; the service loads
-# the validated generation when it starts.
-if [ "$MODE" = "--update" ] && [ -S "$CONTROL" ]; then
+# A stopped resolver reads the new generation at next startup. If kresd is
+# already running, wait for its control socket and require a live policy reload.
+if [ "$MODE" = "--update" ] && pidof kresd >/dev/null 2>&1; then
+  WAIT=0
+  while [ ! -S "$CONTROL" ] && [ "$WAIT" -lt 20 ]; do sleep 1; WAIT=$((WAIT + 1)); done
+  if [ ! -S "$CONTROL" ]; then
+    [ -n "$OLD" ] && { ln -s "$OLD" "$BASE/current.rollback"; mv -f "$BASE/current.rollback" "$BASE/current"; } || rm -f "$BASE/current"
+    fail "resolver_control_socket_unavailable"
+  fi
   REPLY="$(printf 'knot_domain_rules_reload()\n' | socat -T 5 - "UNIX-CONNECT:$CONTROL" 2>&1 || true)"
   case "$REPLY" in *domain_rules_reloaded*) ;;
     *) [ -n "$OLD" ] && { ln -s "$OLD" "$BASE/current.rollback"; mv -f "$BASE/current.rollback" "$BASE/current"; printf 'knot_domain_rules_reload()\n' | socat -T 5 - "UNIX-CONNECT:$CONTROL" >/dev/null 2>&1 || true; } || rm -f "$BASE/current"; fail "resolver_reload_failed" ;;
