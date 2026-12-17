@@ -81,6 +81,29 @@ query_events() {
 	printf '{"events":[%s]}\n' "$events"
 }
 
+domain_rules_status() {
+	/usr/libexec/knot-resolver/domain-rules-update --status
+}
+
+domain_rules_update() {
+	if /usr/libexec/knot-resolver/domain-rules-update --update >/dev/null 2>&1; then
+		domain_rules_status
+	else
+		domain_rules_status
+		return 0
+	fi
+}
+
+doh_status() {
+	local primary secondary
+	primary=failed; secondary=failed
+	if command -v kdig >/dev/null 2>&1; then
+		kdig -4 @127.0.0.1 -p 5053 example.com A +time=3 +retry=0 +short 2>/dev/null | grep -q '[0-9]' && primary=passed
+		kdig -4 @127.0.0.1 -p 5054 example.com A +time=3 +retry=0 +short 2>/dev/null | grep -q '[0-9]' && secondary=passed
+	fi
+	printf '{"primary":"%s","secondary":"%s","transport":"https-dns-proxy","tls_validation":"system_ca_bundle_hostname_verification"}\n' "$primary" "$secondary"
+}
+
 socks5_status() {
 	local enabled host port domain
 	enabled="$(uci -q get knot-resolver.standby.enabled 2>/dev/null || echo 0)"
@@ -162,7 +185,7 @@ probe_socks5_udp() {
 
 case "${1:-}" in
   list)
-    printf '%s\n' '{"diagnose":{},"probe_local":{},"passwall_status":{},"socks5_status":{},"probe_socks5_udp":{},"probe_passwall_udp":{},"query_events":{},"service_start":{},"service_stop":{},"service_restart":{}}'
+    printf '%s\n' '{"diagnose":{},"probe_local":{},"passwall_status":{},"socks5_status":{},"probe_socks5_udp":{},"probe_passwall_udp":{},"query_events":{},"domain_rules_status":{},"domain_rules_update":{},"doh_status":{},"service_start":{},"service_stop":{},"service_restart":{}}'
     exit 0
     ;;
   call)
