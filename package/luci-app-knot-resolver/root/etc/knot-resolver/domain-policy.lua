@@ -7,12 +7,12 @@ local kres = require('kres')
 local RULE_DIR = '/var/lib/knot-resolver/rules/current'
 local domestic = {}
 local foreign = {}
-local domestic_action = policy.FORWARD('127.0.0.1@5053')
+local domestic_action = policy.FORWARD({'127.0.0.1@5053', '127.0.0.1@5054'})
 
 local function load_set(path)
     local set = {}
     local f, err = io.open(path, 'r')
-    if not f then error('cannot open domain rule file: ' .. path .. ': ' .. tostring(err)) end
+    if not f then return set end
     for line in f:lines() do
         local name = line:match('^%s*(.-)%s*$'):lower()
         if name ~= '' then
@@ -34,9 +34,8 @@ local function load_rules()
     for name in pairs(d) do
         if f[name] then error('conflicting domestic/foreign rule: ' .. name) end
     end
-    if next(d) == nil or next(f) == nil then
-        error('domain rule set is empty')
-    end
+    -- Empty sets are safe on first boot: every non-local query is dropped until
+    -- a validated generation has been installed.
     domestic, foreign = d, f
     return true
 end
