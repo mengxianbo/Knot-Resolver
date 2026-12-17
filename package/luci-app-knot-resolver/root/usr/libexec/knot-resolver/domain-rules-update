@@ -1,0 +1,104 @@
+#!/bin/sh
+# Atomic, fail-safe domain rules updater. HTTPS certificate validation is enabled.
+set -eu
+BASE=/var/lib/knot-resolver/rules
+STAGE="$BASE/.staging.$$"
+STATUS=/var/run/knot-resolver/domain-rules-status.json
+CONTROL=/var/run/knot-resolver/control.sock
+DOMESTIC_DEFAULT=https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/direct-list.txt
+FOREIGN_DEFAULT=https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/proxy-list.txt
+mkdir -p "$BASE"
+mkdir -p "$(dirname "$STATUS")"
+umask 077
+
+json_status() {
+  local result="$1" reason="$2" domestic_count="$3" foreign_count="$4" hash="$5" fetched="$6" activated="$7"
+  printf '{"result":"%s","reason":"%s","domestic_count":%s,"foreign_count":%s,"sha256":"%s","fetched_at":"%s","activated_at":"%s"}\n' \
+    "$result" "$reason" "$domestic_count" "$foreign_count" "$hash" "$fetched" "$activated" > "$STATUS.tmp"
+  mv -f "$STATUS.tmp" "$STATUS"
+}
+fail() {
+  json_status failed "$1" 0 0 "" "$(date -u +%FT%TZ)" ""
+  rm -rf "$STAGE"
+  logger -t knot-resolver-rules "update failed: $1"
+  exit 1
+}
+validate_url() {
+  case "$1" in
+    https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/*.txt|https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/*.txt) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+normalize() {
+  awk '
+    function valid_domain(d, a,n,i,label) {
+      if (length(d)<3 || length(d)>253 || d !~ /^[a-z0-9.-]+$/ || d ~ /\.\./) return 0
+      n=split(d,a,".")
+      if (n<2) return 0
+      for(i=1;i<=n;i++) {
+        label=a[i]
+        if(length(label)<1 || length(label)>63 || label !~ /^[a-z0-9]/ || label !~ /[a-z0-9]$/) return 0
+        if(label ~ /[^a-z0-9-]/) return 0
+      }
+      return 1
+    }
+    {
+      sub(/\r$/, "")
+      gsub(/^[ \t]+|[ \t]+$/, "")
+      if ($0=="" || $0 ~ /^#/ || $0 ~ /^;/) next
+      d=tolower($0)
+      sub(/\.$/, "", d)
+      if (!valid_domain(d)) { print "invalid:" $0 > "/dev/stderr"; bad=1; next }
+      print d
+    }
+    END { if (bad) exit 2 }
+  ' "$1" | sort -u
+}
+fetch_one() {
+  url="$1"; out="$2"
+  validate_url "$url" || fail "untrusted_rule_source"
+  curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+    --connect-timeout 15 --max-time 180 --retry 2 --retry-delay 2 "$url" -o "$out" || fail "https_download_failed"
+  [ -s "$out" ] || fail "empty_download"
+  [ "$(wc -c < "$out")" -le 16777216 ] || fail "download_too_large"
+}
+[ "${1:-}" = "--status" ] && { cat "$STATUS" 2>/dev/null || printf '{"result":"never_updated"}\n'; exit 0; }
+[ "${1:-}" = "--update" ] || [ "${1:-}" = "--boot" ] || { echo "usage: $0 --update|--boot|--status" >&2; exit 2; }
+MODE="$1"
+DOMESTIC_URL="$(uci -q get knot-resolver.rules.domestic_url 2>/dev/null || echo "$DOMESTIC_DEFAULT")"
+FOREIGN_URL="$(uci -q get knot-resolver.rules.foreign_url 2>/dev/null || echo "$FOREIGN_DEFAULT")"
+rm -rf "$STAGE"; mkdir -p "$STAGE"
+fetch_one "$DOMESTIC_URL" "$STAGE/domestic.raw"
+fetch_one "$FOREIGN_URL" "$STAGE/foreign.raw"
+normalize "$STAGE/domestic.raw" > "$STAGE/domestic.txt" || fail "invalid_domestic_rule_format"
+normalize "$STAGE/foreign.raw" > "$STAGE/foreign.txt" || fail "invalid_foreign_rule_format"
+DC="$(wc -l < "$STAGE/domestic.txt" | tr -d ' ')"
+FC="$(wc -l < "$STAGE/foreign.txt" | tr -d ' ')"
+[ "$DC" -ge 1000 ] && [ "$DC" -le 300000 ] || fail "domestic_rule_count_out_of_range"
+[ "$FC" -ge 1000 ] && [ "$FC" -le 200000 ] || fail "foreign_rule_count_out_of_range"
+comm -12 "$STAGE/domestic.txt" "$STAGE/foreign.txt" > "$STAGE/conflicts"
+[ ! -s "$STAGE/conflicts" ] || fail "domestic_foreign_rule_conflict"
+HASH="$(cat "$STAGE/domestic.txt" "$STAGE/foreign.txt" | sha256sum | awk '{print $1}')"
+printf '%s\n' "$DOMESTIC_URL" > "$STAGE/domestic.source"
+printf '%s\n' "$FOREIGN_URL" > "$STAGE/foreign.source"
+printf '%s\n' "$HASH" > "$STAGE/content.sha256"
+printf '%s\n' "$DC" > "$STAGE/domestic.count"
+printf '%s\n' "$FC" > "$STAGE/foreign.count"
+rm -f "$STAGE/domestic.raw" "$STAGE/foreign.raw" "$STAGE/conflicts"
+GEN="$BASE/gen-$HASH"
+if [ -d "$GEN" ]; then rm -rf "$STAGE"; else mv "$STAGE" "$GEN"; fi
+OLD="$(readlink "$BASE/current" 2>/dev/null || true)"
+ln -s "gen-$HASH" "$BASE/current.new"
+mv -f "$BASE/current.new" "$BASE/current"
+FETCHED="$(date -u +%FT%TZ)"
+# During first boot there is no resolver control socket yet; the service loads
+# the validated generation when it starts.
+if [ "$MODE" = "--update" ] && [ -S "$CONTROL" ]; then
+  REPLY="$(printf 'knot_domain_rules_reload()\n' | socat -T 5 - "UNIX-CONNECT:$CONTROL" 2>&1 || true)"
+  case "$REPLY" in *domain_rules_reloaded*) ;;
+    *) [ -n "$OLD" ] && { ln -s "$OLD" "$BASE/current.rollback"; mv -f "$BASE/current.rollback" "$BASE/current"; printf 'knot_domain_rules_reload()\n' | socat -T 5 - "UNIX-CONNECT:$CONTROL" >/dev/null 2>&1 || true; } || rm -f "$BASE/current"; fail "resolver_reload_failed" ;;
+  esac
+fi
+ACTIVATED="$(date -u +%FT%TZ)"
+json_status success active "$DC" "$FC" "$HASH" "$FETCHED" "$ACTIVATED"
+logger -t knot-resolver-rules "activated generation $HASH domestic=$DC foreign=$FC"
