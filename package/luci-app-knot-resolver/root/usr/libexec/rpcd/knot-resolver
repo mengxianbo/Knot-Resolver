@@ -99,7 +99,11 @@ doh_status() {
 	primary=failed; secondary=failed
 	if command -v kdig >/dev/null 2>&1; then
 		kdig -4 @127.0.0.1 -p 5053 example.com A +time=3 +retry=0 +short 2>/dev/null | grep -q '[0-9]' && primary=passed
-		kdig -4 @127.0.0.1 -p 5054 example.com A +time=3 +retry=0 +short 2>/dev/null | grep -q '[0-9]' && secondary=passed
+		if [ -f /var/run/knot-resolver/doh-secondary.ready ]; then
+			kdig -4 @127.0.0.1 -p 5054 example.com A +time=3 +retry=0 +short 2>/dev/null | grep -q '[0-9]' && secondary=passed
+		else
+			secondary=bootstrap_unavailable
+		fi
 	fi
 	printf '{"primary":"%s","secondary":"%s","transport":"https-dns-proxy","tls_validation":"required_system_ca_bundle_hostname_check"}\n' "$primary" "$secondary"
 }
