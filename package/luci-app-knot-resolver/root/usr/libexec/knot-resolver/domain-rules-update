@@ -46,9 +46,9 @@ validate_url() {
 normalize() {
   awk '
     function valid_domain(d, a,n,i,label) {
-      if (length(d)<3 || length(d)>253 || d !~ /^[a-z0-9.-]+$/ || d ~ /\.\./) return 0
+      if (length(d)<1 || length(d)>253 || d !~ /^[a-z0-9.-]+$/ || d ~ /\.\./) return 0
       n=split(d,a,".")
-      if (n<2) return 0
+      if (n<1) return 0
       for(i=1;i<=n;i++) {
         label=a[i]
         if(length(label)<1 || length(label)>63 || label !~ /^[a-z0-9]/ || label !~ /[a-z0-9]$/) return 0
@@ -60,10 +60,15 @@ normalize() {
       sub(/\r$/, "")
       gsub(/^[ \t]+|[ \t]+$/, "")
       if ($0=="" || $0 ~ /^#/ || $0 ~ /^;/) next
-      d=tolower($0)
+      if ($0 ~ /^regexp:/) { next }
+      mode="suffix"
+      d=$0
+      if (index($0,"full:")==1) { mode="exact"; d=substr($0,6) }
+      else if (index($0,"domain:")==1) { mode="suffix"; d=substr($0,8) }
+      d=tolower(d)
       sub(/\.$/, "", d)
       if (!valid_domain(d)) { print "invalid:" $0 > "/dev/stderr"; bad=1; next }
-      print d
+      print mode ":" d
     }
     END { if (bad) exit 2 }
   ' "$1" > "$1.normalized" || { rm -f "$1.normalized"; return 1; }
@@ -96,25 +101,32 @@ FOREIGN_URL="$(uci -q get knot-resolver.rules.foreign_url 2>/dev/null || echo "$
 STAGE="$(mktemp -d "$BASE/.staging.XXXXXX")"
 fetch_one "$DOMESTIC_URL" "$STAGE/domestic.raw"
 fetch_one "$FOREIGN_URL" "$STAGE/foreign.raw"
-normalize "$STAGE/domestic.raw" > "$STAGE/domestic.txt" || fail "invalid_domestic_rule_format"
-normalize "$STAGE/foreign.raw" > "$STAGE/foreign.txt" || fail "invalid_foreign_rule_format"
-DC="$(wc -l < "$STAGE/domestic.txt" | tr -d ' ')"
-FC="$(wc -l < "$STAGE/foreign.txt" | tr -d ' ')"
+normalize "$STAGE/domestic.raw" > "$STAGE/domestic.normalized" || fail "invalid_domestic_rule_format"
+normalize "$STAGE/foreign.raw" > "$STAGE/foreign.normalized" || fail "invalid_foreign_rule_format"
+awk -F: '$1=="suffix" {print $2}' "$STAGE/domestic.normalized" | sort -u > "$STAGE/domestic.txt"
+awk -F: '$1=="exact" {print $2}' "$STAGE/domestic.normalized" | sort -u > "$STAGE/domestic_exact.txt"
+awk -F: '$1=="suffix" {print $2}' "$STAGE/foreign.normalized" | sort -u > "$STAGE/foreign.txt"
+awk -F: '$1=="exact" {print $2}' "$STAGE/foreign.normalized" | sort -u > "$STAGE/foreign_exact.txt"
+DC="$(($(wc -l < "$STAGE/domestic.txt") + $(wc -l < "$STAGE/domestic_exact.txt")))"
+FC="$(($(wc -l < "$STAGE/foreign.txt") + $(wc -l < "$STAGE/foreign_exact.txt")))"
 [ "$DC" -ge 1000 ] && [ "$DC" -le 300000 ] || fail "domestic_rule_count_out_of_range"
 [ "$FC" -ge 1000 ] && [ "$FC" -le 200000 ] || fail "foreign_rule_count_out_of_range"
 awk 'FNR==NR { seen[$0]=1; next } $0 in seen { print }' "$STAGE/foreign.txt" "$STAGE/domestic.txt" > "$STAGE/conflicts.txt"
+awk 'FNR==NR { seen[$0]=1; next } $0 in seen { print }' "$STAGE/foreign_exact.txt" "$STAGE/domestic_exact.txt" >> "$STAGE/conflicts.txt"
 : > "$STAGE/cross_conflicts.txt"
 awk 'FNR==NR { foreign[$0]=1; next } { original=$0; d=$0; while ((p=index(d,"."))>0) { d=substr(d,p+1); if (d in foreign) print "domestic:" original " conflicts-with foreign:" d } }' "$STAGE/foreign.txt" "$STAGE/domestic.txt" >> "$STAGE/cross_conflicts.txt"
 awk 'FNR==NR { domestic[$0]=1; next } { original=$0; d=$0; while ((p=index(d,"."))>0) { d=substr(d,p+1); if (d in domestic) print "foreign:" original " conflicts-with domestic:" d } }' "$STAGE/domestic.txt" "$STAGE/foreign.txt" >> "$STAGE/cross_conflicts.txt"
 CONFLICT_COUNT="$(($(wc -l < "$STAGE/conflicts.txt") + $(wc -l < "$STAGE/cross_conflicts.txt")))"
-HASH="$(cat "$STAGE/domestic.txt" "$STAGE/foreign.txt" | sha256sum | awk '{print $1}')"
+SKIPPED_REGEX_COUNT="$(awk '/^regexp:/{n++} END{print n+0}' "$STAGE/domestic.raw" "$STAGE/foreign.raw")"
+HASH="$(cat "$STAGE/domestic.txt" "$STAGE/domestic_exact.txt" "$STAGE/foreign.txt" "$STAGE/foreign_exact.txt" | sha256sum | awk '{print $1}')"
 printf '%s\n' "$DOMESTIC_URL" > "$STAGE/domestic.source"
 printf '%s\n' "$FOREIGN_URL" > "$STAGE/foreign.source"
 printf '%s\n' "$HASH" > "$STAGE/content.sha256"
 printf '%s\n' "$DC" > "$STAGE/domestic.count"
 printf '%s\n' "$FC" > "$STAGE/foreign.count"
 printf '%s\n' "$CONFLICT_COUNT" > "$STAGE/conflict.count"
-rm -f "$STAGE/domestic.raw" "$STAGE/foreign.raw"
+printf '%s\n' "$SKIPPED_REGEX_COUNT" > "$STAGE/regex-skipped.count"
+rm -f "$STAGE/domestic.raw" "$STAGE/foreign.raw" "$STAGE/domestic.normalized" "$STAGE/foreign.normalized"
 chmod 0755 "$STAGE"
 chmod 0644 "$STAGE"/*.txt "$STAGE"/*.source "$STAGE"/*.sha256 "$STAGE"/*.count
 GEN="$BASE/gen-$HASH"
