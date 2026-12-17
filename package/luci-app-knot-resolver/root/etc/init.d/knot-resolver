@@ -15,7 +15,6 @@ DNSTAP_LOG_DIR=/var/log/knot-resolver
 PASSWALL_GUARD=/usr/libexec/knot-resolver/passwall-guard
 RULE_UPDATER=/usr/libexec/knot-resolver/domain-rules-update
 DOH_PROXY=/usr/sbin/https-dns-proxy
-HOSTS_FILE=/etc/hosts
 UCI_CONFIG=knot-resolver
 
 configure_doh() {
@@ -33,109 +32,20 @@ configure_doh() {
 	case "$primary_host$secondary_host" in *[!A-Za-z0-9.-]* ) logger -t knot-resolver "invalid DoH hostname"; return 1 ;; esac
 	case "$primary_url$secondary_url" in *[!A-Za-z0-9:/._-]* ) logger -t knot-resolver "invalid DoH URL"; return 1 ;; esac
 	[ -x "$DOH_PROXY" ] || { logger -t knot-resolver "https-dns-proxy executable missing"; return 1; }
-	# Hostname pins make the DoH bootstrap independent of the system resolver.
-	# The HTTPS URL remains hostname-based, so curl verifies SNI and the CA chain.
-	grep -v '# knot-resolver-doh
-	config_load "$UCI_CONFIG"
-	config_get_bool enabled main enabled 1
-	[ "$enabled" -eq 1 ] || return 0
 
-	[ -x "$PROG" ] || {
-		logger -t knot-resolver "kresd executable not found"
-		return 1
-	}
-	[ -x "$PASSWALL_GUARD" ] || {
-		logger -t knot-resolver "PassWall fail-closed egress guard is not installed"
-		return 1
-	}
-	"$PASSWALL_GUARD" --init || {
-		logger -t knot-resolver "cannot install fail-closed DNS egress guard"
-		return 1
-	}
-	procd_open_instance passwall_guard
-	procd_set_param command "$PASSWALL_GUARD"
-	procd_set_param respawn 3600 5 5
-	procd_close_instance
+	# Pinned /etc/hosts entries bootstrap HTTPS hostnames without ordinary DNS.
+	awk '!/knot-resolver-doh/' /etc/hosts > /etc/hosts.knot.tmp
+	printf '%s %s # knot-resolver-doh\n%s %s # knot-resolver-doh\n' "$primary_ip" "$primary_host" "$secondary_ip" "$secondary_host" >> /etc/hosts.knot.tmp
+	cat /etc/hosts.knot.tmp > /etc/hosts
+	rm -f /etc/hosts.knot.tmp
 
-	[ -x /usr/bin/dnstap ] && [ -x "$DNSTAP_COLLECTOR" ] || {
-		logger -t knot-resolver "dnstap telemetry tools are not installed"
-		return 1
-	}
-	[ -r "$CONFIG" ] || {
-		logger -t knot-resolver "configuration not readable: $CONFIG"
-		return 1
-	}
-	[ -r "$ROOT_HINTS" ] || {
-		logger -t knot-resolver "official root hints not readable: $ROOT_HINTS"
-		return 1
-	}
-
-	mkdir -p "$CACHE_DIR" "$DNSTAP_RUN_DIR" "$DNSTAP_LOG_DIR" /var/lib/knot-resolver/rules || {
-		logger -t knot-resolver "cannot create resolver runtime directories"
-		return 1
-	}
-	chown -R kresd:kresd "$CACHE_DIR" "$DNSTAP_RUN_DIR" "$DNSTAP_LOG_DIR" || {
-		logger -t knot-resolver "cannot set resolver directory ownership"
-		return 1
-	}
-	chmod 0750 "$DNSTAP_RUN_DIR" "$DNSTAP_LOG_DIR"
-
-	# Fetch a first validated ruleset before starting the policy module. Failure
-	# leaves the resolver in fail-closed mode; it never enables plaintext fallback.
-	[ -L /var/lib/knot-resolver/rules/current ] || "$RULE_UPDATER" --boot >/dev/null 2>&1 || true
-	configure_doh || return 1
-
-	# Start the dnstap socket reader before kresd. If it cannot create the
-	# socket, do not start a resolver whose telemetry would silently disappear.
-	procd_open_instance dnstap
-	procd_set_param command "$DNSTAP_COLLECTOR"
-	procd_set_param user kresd
-	procd_set_param group kresd
-	procd_set_param respawn 3600 5 5
-	procd_close_instance
-
-	i=0
-	while [ "$i" -lt 5 ]; do
-		grep -Fq "$DNSTAP_SOCKET" /proc/net/unix 2>/dev/null && break
-		sleep 1
-		i=$((i + 1))
-	done
-	grep -Fq "$DNSTAP_SOCKET" /proc/net/unix 2>/dev/null || {
-		logger -t knot-resolver "dnstap collector socket did not become ready"
-		return 1
-	}
-
-	procd_open_instance resolver
-	procd_set_param command "$PROG"
-	procd_append_param command --noninteractive
-	procd_append_param command -c "$CONFIG"
-	procd_set_param user kresd
-	procd_set_param group kresd
-	procd_set_param respawn 3600 5 5
-	procd_set_param file "$CONFIG"
-	procd_close_instance
-
-	# Ensure periodic rule refresh is installed without touching other cron jobs.
-	[ -x /usr/libexec/knot-resolver/domain-rules-cron ] && /usr/libexec/knot-resolver/domain-rules-cron
-}
-
-stop_service() {
-	[ -x "$PASSWALL_GUARD" ] && "$PASSWALL_GUARD" --block >/dev/null 2>&1 || true
-}
-
-service_triggers() {
-	procd_add_reload_trigger "$UCI_CONFIG"
-}
- "$HOSTS_FILE" > "$HOSTS_FILE.knot.tmp" 2>/dev/null || true
-	printf '%s %s # knot-resolver-doh\n%s %s # knot-resolver-doh\n' "$primary_ip" "$primary_host" "$secondary_ip" "$secondary_host" >> "$HOSTS_FILE.knot.tmp"
-	cat "$HOSTS_FILE.knot.tmp" > "$HOSTS_FILE"
-	rm -f "$HOSTS_FILE.knot.tmp"
 	procd_open_instance domestic_doh_primary
 	procd_set_param command "$DOH_PROXY" -r "$primary_url" -a 127.0.0.1 -p 5053 -b 127.0.0.1 -C /etc/ssl/certs/ca-certificates.crt
 	procd_set_param user kresd
 	procd_set_param group kresd
 	procd_set_param respawn 3600 5 5
 	procd_close_instance
+
 	procd_open_instance domestic_doh_secondary
 	procd_set_param command "$DOH_PROXY" -r "$secondary_url" -a 127.0.0.1 -p 5054 -b 127.0.0.1 -C /etc/ssl/certs/ca-certificates.crt
 	procd_set_param user kresd
@@ -150,48 +60,26 @@ start_service() {
 	config_get_bool enabled main enabled 1
 	[ "$enabled" -eq 1 ] || return 0
 
-	[ -x "$PROG" ] || {
-		logger -t knot-resolver "kresd executable not found"
-		return 1
-	}
-	[ -x "$PASSWALL_GUARD" ] || {
-		logger -t knot-resolver "PassWall fail-closed egress guard is not installed"
-		return 1
-	}
-	"$PASSWALL_GUARD" --init || {
-		logger -t knot-resolver "cannot install fail-closed DNS egress guard"
-		return 1
-	}
+	[ -x "$PROG" ] || { logger -t knot-resolver "kresd executable not found"; return 1; }
+	[ -x "$PASSWALL_GUARD" ] || { logger -t knot-resolver "PassWall guard missing"; return 1; }
+	[ -x /usr/bin/dnstap ] && [ -x "$DNSTAP_COLLECTOR" ] || { logger -t knot-resolver "dnstap tools missing"; return 1; }
+	[ -r "$CONFIG" ] && [ -r "$ROOT_HINTS" ] || { logger -t knot-resolver "resolver config or root hints missing"; return 1; }
+
+	mkdir -p "$CACHE_DIR" "$DNSTAP_RUN_DIR" "$DNSTAP_LOG_DIR" /var/lib/knot-resolver/rules || return 1
+	chown -R kresd:kresd "$CACHE_DIR" "$DNSTAP_RUN_DIR" "$DNSTAP_LOG_DIR" || return 1
+	chmod 0750 "$DNSTAP_RUN_DIR" "$DNSTAP_LOG_DIR"
+
+	# Keep the firewall closed until PassWall guard has installed its verified gate.
+	"$PASSWALL_GUARD" --init || { logger -t knot-resolver "cannot install fail-closed DNS guard"; return 1; }
 	procd_open_instance passwall_guard
 	procd_set_param command "$PASSWALL_GUARD"
 	procd_set_param respawn 3600 5 5
 	procd_close_instance
 
-	[ -x /usr/bin/dnstap ] && [ -x "$DNSTAP_COLLECTOR" ] || {
-		logger -t knot-resolver "dnstap telemetry tools are not installed"
-		return 1
-	}
-	[ -r "$CONFIG" ] || {
-		logger -t knot-resolver "configuration not readable: $CONFIG"
-		return 1
-	}
-	[ -r "$ROOT_HINTS" ] || {
-		logger -t knot-resolver "official root hints not readable: $ROOT_HINTS"
-		return 1
-	}
+	# A first-boot update is optional; no valid rules means unknown names are blocked.
+	[ -L /var/lib/knot-resolver/rules/current ] || "$RULE_UPDATER" --boot >/dev/null 2>&1 || true
+	configure_doh || return 1
 
-	mkdir -p "$CACHE_DIR" "$DNSTAP_RUN_DIR" "$DNSTAP_LOG_DIR" || {
-		logger -t knot-resolver "cannot create resolver runtime directories"
-		return 1
-	}
-	chown -R kresd:kresd "$CACHE_DIR" "$DNSTAP_RUN_DIR" "$DNSTAP_LOG_DIR" || {
-		logger -t knot-resolver "cannot set resolver directory ownership"
-		return 1
-	}
-	chmod 0750 "$DNSTAP_RUN_DIR" "$DNSTAP_LOG_DIR"
-
-	# Start the dnstap socket reader before kresd. If it cannot create the
-	# socket, do not start a resolver whose telemetry would silently disappear.
 	procd_open_instance dnstap
 	procd_set_param command "$DNSTAP_COLLECTOR"
 	procd_set_param user kresd
@@ -205,10 +93,7 @@ start_service() {
 		sleep 1
 		i=$((i + 1))
 	done
-	grep -Fq "$DNSTAP_SOCKET" /proc/net/unix 2>/dev/null || {
-		logger -t knot-resolver "dnstap collector socket did not become ready"
-		return 1
-	}
+	grep -Fq "$DNSTAP_SOCKET" /proc/net/unix 2>/dev/null || { logger -t knot-resolver "dnstap socket not ready"; return 1; }
 
 	procd_open_instance resolver
 	procd_set_param command "$PROG"
@@ -219,6 +104,8 @@ start_service() {
 	procd_set_param respawn 3600 5 5
 	procd_set_param file "$CONFIG"
 	procd_close_instance
+
+	[ -x /usr/libexec/knot-resolver/domain-rules-cron ] && /usr/libexec/knot-resolver/domain-rules-cron
 }
 
 stop_service() {
