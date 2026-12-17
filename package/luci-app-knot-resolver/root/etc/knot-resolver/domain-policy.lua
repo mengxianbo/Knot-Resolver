@@ -46,7 +46,7 @@ local function classify(name)
         if is_domestic and is_foreign then return 'conflict' end
         if is_domestic then return 'domestic' end
         if is_foreign then return 'foreign' end
-        local p = candidate:find('%.', 1, true)
+        local p = candidate:find('.', 1, true)
         if not p then return 'unknown' end
         candidate = candidate:sub(p + 1)
     end
@@ -54,8 +54,8 @@ end
 -- Local and special-use namespaces are left to Knot's built-in RFC 6761 policy.
 local function is_local(name)
     return name == 'localhost' or name:sub(-4) == '.lan' or
-           name:sub(-11) == '.home.arpa' or name:sub(-6) == '.local' or
-           name:sub(-10) == '.in-addr.arpa' or name:sub(-9) == '.ip6.arpa'
+           name:sub(-10) == '.home.arpa' or name:sub(-6) == '.local' or
+           name:sub(-13) == '.in-addr.arpa' or name:sub(-9) == '.ip6.arpa'
 end
 
 load_rules()
