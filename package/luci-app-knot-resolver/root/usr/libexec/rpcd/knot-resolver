@@ -101,7 +101,7 @@ doh_status() {
 		kdig -4 @127.0.0.1 -p 5053 example.com A +time=3 +retry=0 +short 2>/dev/null | grep -q '[0-9]' && primary=passed
 		kdig -4 @127.0.0.1 -p 5054 example.com A +time=3 +retry=0 +short 2>/dev/null | grep -q '[0-9]' && secondary=passed
 	fi
-	printf '{"primary":"%s","secondary":"%s","transport":"https-dns-proxy","tls_validation":"system_ca_bundle_hostname_verification"}\n' "$primary" "$secondary"
+	printf '{"primary":"%s","secondary":"%s","transport":"https-dns-proxy","tls_validation":"required_system_ca_bundle_hostname_check"}\n' "$primary" "$secondary"
 }
 
 socks5_status() {
