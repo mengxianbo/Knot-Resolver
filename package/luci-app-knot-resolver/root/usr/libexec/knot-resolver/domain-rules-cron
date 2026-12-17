@@ -1,0 +1,8 @@
+#!/bin/sh
+# Install one idempotent periodic rule refresh job; never alter unrelated cron entries.
+CRON=/etc/crontabs/root
+LINE='17 */12 * * * /usr/libexec/knot-resolver/domain-rules-update --update >/dev/null 2>&1'
+touch "$CRON"
+grep -Fqx "$LINE" "$CRON" || printf '%s\n' "$LINE" >> "$CRON"
+/etc/init.d/cron reload >/dev/null 2>&1 || /etc/init.d/cron restart >/dev/null 2>&1 || true
+exit 0
