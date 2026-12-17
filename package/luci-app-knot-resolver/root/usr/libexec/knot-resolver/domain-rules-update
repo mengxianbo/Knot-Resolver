@@ -80,7 +80,7 @@ normalize() {
 fetch_one() {
   url="$1"; out="$2"
   validate_url "$url" || fail "untrusted_rule_source"
-  curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
     --doh-url https://dns.alidns.com/dns-query --resolve dns.alidns.com:443:223.5.5.5 \
     --connect-timeout 15 --max-time 180 --retry 2 --retry-delay 2 "$url" -o "$out" || {
       case "$url" in
