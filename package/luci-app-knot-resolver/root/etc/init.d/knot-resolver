@@ -19,10 +19,8 @@ BOOTSTRAP_DOH=/usr/libexec/knot-resolver/bootstrap-doh-host
 UCI_CONFIG=knot-resolver
 
 configure_doh() {
-	local enabled primary_ip secondary_ip primary_host secondary_host primary_url secondary_url
+	local primary_ip secondary_ip primary_host secondary_host primary_url secondary_url
 	config_load "$UCI_CONFIG"
-	config_get_bool enabled domestic enabled 1
-	[ "$enabled" -eq 1 ] || return 0
 	config_get primary_ip domestic primary_ip 223.5.5.5
 	config_get primary_host domestic primary_host dns.alidns.com
 	config_get secondary_host domestic secondary_host doh.pub
