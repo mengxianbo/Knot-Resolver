@@ -7,7 +7,13 @@ local kres = require('kres')
 local RULE_DIR = '/var/lib/knot-resolver/rules/current'
 local domestic = {}
 local foreign = {}
-local domestic_action = policy.FORWARD({'127.0.0.1@5053', '127.0.0.1@5054'})
+local domestic_targets = {'127.0.0.1@5053'}
+local secondary_ready = io.open('/var/run/knot-resolver/doh-secondary.ready', 'r')
+if secondary_ready then
+    secondary_ready:close()
+    table.insert(domestic_targets, '127.0.0.1@5054')
+end
+local domestic_action = policy.FORWARD(domestic_targets)
 
 local function load_set(path)
     local set = {}
