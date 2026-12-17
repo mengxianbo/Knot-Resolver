@@ -36,10 +36,6 @@ return view.extend({
 		s.anonymous = true;
 		s.addremove = false;
 
-		o = s.option(form.Flag, 'enabled', '启用国内 DoH');
-		o.default = '1';
-		o.rmempty = false;
-
 		o = s.option(form.Value, 'primary_url', '阿里 DNS DoH 地址');
 		o.default = 'https://dns.alidns.com/dns-query';
 		o.rmempty = false;
@@ -67,10 +63,6 @@ return view.extend({
 		s = m.section(form.TypedSection, 'rules', '国内/国外域名分类与自动规则');
 		s.anonymous = true;
 		s.addremove = false;
-
-		o = s.option(form.Flag, 'enabled', '启用分类规则');
-		o.default = '1';
-		o.rmempty = false;
 
 		o = s.option(form.Value, 'domestic_url', '国内域名规则源');
 		o.default = 'https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/direct-list.txt';
