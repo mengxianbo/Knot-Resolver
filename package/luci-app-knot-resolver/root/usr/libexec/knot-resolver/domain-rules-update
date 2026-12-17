@@ -13,6 +13,7 @@ chmod 0755 "$BASE"
 mkdir -p "$(dirname "$STATUS")"
 umask 077
 CONFLICT_COUNT=0
+SKIPPED_REGEX_COUNT=0
 
 json_status() {
   local result="$1" reason="$2" domestic_count="$3" foreign_count="$4" hash="$5" fetched="$6" activated="$7"
@@ -24,9 +25,10 @@ json_status() {
     foreign_count="$(cat "$BASE/current/foreign.count" 2>/dev/null || echo 0)"
     hash="$(cat "$BASE/current/content.sha256" 2>/dev/null || true)"
     CONFLICT_COUNT="$(cat "$BASE/current/conflict.count" 2>/dev/null || echo 0)"
+    SKIPPED_REGEX_COUNT="$(cat "$BASE/current/regex-skipped.count" 2>/dev/null || echo 0)"
   fi
-  printf '{"result":"%s","reason":"%s","domestic_count":%s,"foreign_count":%s,"sha256":"%s","domestic_source":"%s","foreign_source":"%s","conflict_count":%s,"fetched_at":"%s","activated_at":"%s"}\n' \
-    "$result" "$reason" "$domestic_count" "$foreign_count" "$hash" "$domestic_source" "$foreign_source" "$CONFLICT_COUNT" "$fetched" "$activated" > "$STATUS.tmp"
+  printf '{"result":"%s","reason":"%s","domestic_count":%s,"foreign_count":%s,"sha256":"%s","domestic_source":"%s","foreign_source":"%s","conflict_count":%s,"skipped_regex_count":%s,"fetched_at":"%s","activated_at":"%s"}\n' \
+    "$result" "$reason" "$domestic_count" "$foreign_count" "$hash" "$domestic_source" "$foreign_source" "$CONFLICT_COUNT" "$SKIPPED_REGEX_COUNT" "$fetched" "$activated" > "$STATUS.tmp"
   mv -f "$STATUS.tmp" "$STATUS"
   cp "$STATUS" "$PERSIST_STATUS.tmp"
   mv -f "$PERSIST_STATUS.tmp" "$PERSIST_STATUS"
