@@ -4,6 +4,7 @@ set -eu
 BASE=/var/lib/knot-resolver/rules
 STAGE="$BASE/.staging.$$"
 STATUS=/var/run/knot-resolver/domain-rules-status.json
+PERSIST_STATUS=/var/lib/knot-resolver/rules/status.json
 CONTROL=/var/run/knot-resolver/control.sock
 DOMESTIC_DEFAULT=https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/direct-list.txt
 FOREIGN_DEFAULT=https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/proxy-list.txt
@@ -16,6 +17,8 @@ json_status() {
   printf '{"result":"%s","reason":"%s","domestic_count":%s,"foreign_count":%s,"sha256":"%s","fetched_at":"%s","activated_at":"%s"}\n' \
     "$result" "$reason" "$domestic_count" "$foreign_count" "$hash" "$fetched" "$activated" > "$STATUS.tmp"
   mv -f "$STATUS.tmp" "$STATUS"
+  cp "$STATUS" "$PERSIST_STATUS.tmp"
+  mv -f "$PERSIST_STATUS.tmp" "$PERSIST_STATUS"
 }
 fail() {
   json_status failed "$1" 0 0 "" "$(date -u +%FT%TZ)" ""
@@ -58,11 +61,21 @@ fetch_one() {
   url="$1"; out="$2"
   validate_url "$url" || fail "untrusted_rule_source"
   curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
-    --connect-timeout 15 --max-time 180 --retry 2 --retry-delay 2 "$url" -o "$out" || fail "https_download_failed"
+    --doh-url https://dns.alidns.com/dns-query --resolve dns.alidns.com:443:223.5.5.5 \
+    --connect-timeout 15 --max-time 180 --retry 2 --retry-delay 2 "$url" -o "$out" || {
+      case "$url" in
+        https://raw.githubusercontent.com/Loyalsoldier/v2ray-rules-dat/release/*)
+          fallback="https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@release/\${url##*/}"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+            --doh-url https://dns.alidns.com/dns-query --resolve dns.alidns.com:443:223.5.5.5 \
+            --connect-timeout 15 --max-time 180 --retry 1 "$fallback" -o "$out" || fail "https_download_failed" ;;
+        *) fail "https_download_failed" ;;
+      esac
+    }
   [ -s "$out" ] || fail "empty_download"
   [ "$(wc -c < "$out")" -le 16777216 ] || fail "download_too_large"
 }
-[ "${1:-}" = "--status" ] && { cat "$STATUS" 2>/dev/null || printf '{"result":"never_updated"}\n'; exit 0; }
+[ "${1:-}" = "--status" ] && { cat "$STATUS" 2>/dev/null || cat "$PERSIST_STATUS" 2>/dev/null || printf '{"result":"never_updated"}\n'; exit 0; }
 [ "${1:-}" = "--update" ] || [ "${1:-}" = "--boot" ] || { echo "usage: $0 --update|--boot|--status" >&2; exit 2; }
 MODE="$1"
 DOMESTIC_URL="$(uci -q get knot-resolver.rules.domestic_url 2>/dev/null || echo "$DOMESTIC_DEFAULT")"
