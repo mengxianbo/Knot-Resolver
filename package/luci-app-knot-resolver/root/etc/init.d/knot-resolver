@@ -30,7 +30,8 @@ configure_doh() {
 	config_get secondary_url domestic secondary_url https://doh.pub/dns-query
 	case "$primary_ip$secondary_ip" in *[!0-9.]* ) logger -t knot-resolver "invalid DoH bootstrap IP"; return 1 ;; esac
 	case "$primary_host$secondary_host" in *[!A-Za-z0-9.-]* ) logger -t knot-resolver "invalid DoH hostname"; return 1 ;; esac
-	case "$primary_url$secondary_url" in *[!A-Za-z0-9:/._-]* ) logger -t knot-resolver "invalid DoH URL"; return 1 ;; esac
+	case "$primary_url" in "https://$primary_host/"*) ;; *) logger -t knot-resolver "primary DoH URL/hostname mismatch"; return 1 ;; esac
+	case "$secondary_url" in "https://$secondary_host/"*) ;; *) logger -t knot-resolver "secondary DoH URL/hostname mismatch"; return 1 ;; esac
 	[ -x "$DOH_PROXY" ] || { logger -t knot-resolver "https-dns-proxy executable missing"; return 1; }
 
 	# Pinned /etc/hosts entries bootstrap HTTPS hostnames without ordinary DNS.
