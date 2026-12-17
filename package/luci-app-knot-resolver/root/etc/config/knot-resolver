@@ -26,7 +26,6 @@ config doh 'domestic'
 	option primary_ip '223.5.5.5'
 	option secondary_url 'https://doh.pub/dns-query'
 	option secondary_host 'doh.pub'
-	option secondary_ip '1.12.12.12'
 	option primary_port '5053'
 	option secondary_port '5054'
 
