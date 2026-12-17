@@ -14,8 +14,11 @@ umask 077
 
 json_status() {
   local result="$1" reason="$2" domestic_count="$3" foreign_count="$4" hash="$5" fetched="$6" activated="$7"
-  printf '{"result":"%s","reason":"%s","domestic_count":%s,"foreign_count":%s,"sha256":"%s","fetched_at":"%s","activated_at":"%s"}\n' \
-    "$result" "$reason" "$domestic_count" "$foreign_count" "$hash" "$fetched" "$activated" > "$STATUS.tmp"
+  local domestic_source foreign_source
+  domestic_source="$(cat "$BASE/current/domestic.source" 2>/dev/null || true)"
+  foreign_source="$(cat "$BASE/current/foreign.source" 2>/dev/null || true)"
+  printf '{"result":"%s","reason":"%s","domestic_count":%s,"foreign_count":%s,"sha256":"%s","domestic_source":"%s","foreign_source":"%s","fetched_at":"%s","activated_at":"%s"}\n' \
+    "$result" "$reason" "$domestic_count" "$foreign_count" "$hash" "$domestic_source" "$foreign_source" "$fetched" "$activated" > "$STATUS.tmp"
   mv -f "$STATUS.tmp" "$STATUS"
   cp "$STATUS" "$PERSIST_STATUS.tmp"
   mv -f "$PERSIST_STATUS.tmp" "$PERSIST_STATUS"
@@ -93,6 +96,8 @@ FC="$(wc -l < "$STAGE/foreign.txt" | tr -d ' ')"
 [ "$FC" -ge 1000 ] && [ "$FC" -le 200000 ] || fail "foreign_rule_count_out_of_range"
 comm -12 "$STAGE/domestic.txt" "$STAGE/foreign.txt" > "$STAGE/conflicts"
 [ ! -s "$STAGE/conflicts" ] || fail "domestic_foreign_rule_conflict"
+awk 'FNR==NR { foreign[$0]=1; next } { d=$0; while ((p=index(d,"."))>0) { d=substr(d,p+1); if (d in foreign) { print $0; bad=1 } } } END { if (bad) exit 1 }' "$STAGE/foreign.txt" "$STAGE/domestic.txt" > "$STAGE/conflicts" || fail "cross_class_suffix_conflict"
+awk 'FNR==NR { domestic[$0]=1; next } { d=$0; while ((p=index(d,"."))>0) { d=substr(d,p+1); if (d in domestic) { print $0; bad=1 } } } END { if (bad) exit 1 }' "$STAGE/domestic.txt" "$STAGE/foreign.txt" > "$STAGE/conflicts" || fail "cross_class_suffix_conflict"
 HASH="$(cat "$STAGE/domestic.txt" "$STAGE/foreign.txt" | sha256sum | awk '{print $1}')"
 printf '%s\n' "$DOMESTIC_URL" > "$STAGE/domestic.source"
 printf '%s\n' "$FOREIGN_URL" > "$STAGE/foreign.source"
