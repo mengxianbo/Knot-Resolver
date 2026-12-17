@@ -1,0 +1,3 @@
+#!/bin/sh
+/usr/libexec/knot-resolver/domain-rules-cron
+exit 0
