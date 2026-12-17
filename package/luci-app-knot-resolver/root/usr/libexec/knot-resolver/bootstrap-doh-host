@@ -1,0 +1,21 @@
+#!/bin/sh
+# Resolve a DoH endpoint hostname using AliDNS's HTTPS JSON API over pinned TLS.
+# This is an encrypted bootstrap control-plane request, never ordinary DNS.
+set -eu
+HOST="\${1:-}"
+case "$HOST" in
+  doh.pub) ;;
+  *) echo "untrusted bootstrap hostname" >&2; exit 2 ;;
+esac
+TMP="$(mktemp /tmp/knot-doh-bootstrap.XXXXXX)"
+trap 'rm -f "$TMP"' EXIT HUP INT TERM
+curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
+  --connect-timeout 8 --max-time 15 \
+  --resolve dns.alidns.com:443:223.5.5.5 \
+  "https://dns.alidns.com/resolve?name=$HOST&type=1" -o "$TMP" || exit 1
+[ -s "$TMP" ] || exit 1
+IP="$(grep -o '"data":"[0-9.]*"' "$TMP" | cut -d '"' -f 4 | awk -F. 'NF==4 && $1<=255 && $2<=255 && $3<=255 && $4<=255 && $1>=1 && $4>=1 {print; exit}')"
+case "$IP" in
+  *[!0-9.]*|'') exit 1 ;;
+esac
+printf '%s\n' "$IP"
