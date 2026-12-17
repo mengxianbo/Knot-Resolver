@@ -3,13 +3,34 @@
     "description": "Knot Resolver 中文管理界面",
     "read": {
       "ubus": {
-        "knot-resolver": [ "diagnose", "probe_local", "passwall_status", "socks5_status", "probe_socks5_udp", "probe_passwall_udp", "query_events", "service_start", "service_stop", "service_restart" ],
-        "luci": [ "getFeatures" ]
+        "knot-resolver": [
+          "diagnose",
+          "probe_local",
+          "passwall_status",
+          "socks5_status",
+          "probe_socks5_udp",
+          "probe_passwall_udp",
+          "query_events",
+          "service_start",
+          "service_stop",
+          "service_restart",
+          "domain_rules_status",
+          "domain_rules_update",
+          "doh_status"
+        ],
+        "luci": [
+          "getFeatures"
+        ]
       },
-      "uci": [ "knot-resolver", "passwall" ]
+      "uci": [
+        "knot-resolver",
+        "passwall"
+      ]
     },
     "write": {
-      "uci": [ "knot-resolver" ]
+      "uci": [
+        "knot-resolver"
+      ]
     }
   }
 }
