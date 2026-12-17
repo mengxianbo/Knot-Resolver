@@ -26,3 +26,13 @@
 GitHub Actions 构建 OpenWrt 24.10.8 x86_64 IPK。编译成功仅证明软件包可构建，不代表代理递归、DoH、UDP、节点切换、防回环、防泄漏或真实监控已通过设备验收。
 
 完整产品约束、启动状态机和 release gate 见 [SPEC.md](SPEC.md)。
+
+## 国内 DoH 与域名分类
+
+- 国内 DoH 使用阿里 DNS（`dns.alidns.com`）与 DNSPod（`doh.pub`）两个 HTTPS 端点；DoH 代理使用系统 CA bundle，HTTPS URL 的主机名用于 SNI/证书校验，bootstrap 通过固定 IP/hosts 映射完成，不依赖普通 DNS 解析 DoH 主机名。
+- Knot Resolver 5.7 的上游策略层没有 RFC 8484 DoH 客户端接口，因此软件包使用独立的 `https-dns-proxy` 进程作为 DoH 传输适配层，Knot Resolver 只向其 loopback DNS 端口转发国内分类查询。
+- 默认分类数据源为 Loyalsoldier/v2ray-rules-dat 的 `direct-list.txt` 与 `proxy-list.txt`。来源 URL 可在 LuCI 中查看/配置；下载仅允许该项目的 raw.githubusercontent.com 与 jsdelivr 镜像地址。
+- 分类采用最长匹配后缀优先。上游列表存在重叠时，最具体规则决定分类；相同最具体域名同时出现在国内和国外集合时，该域名 fail-closed，并在规则状态中计入冲突项。
+- 无规则命中的域名 fail-closed。规则更新经 HTTPS/DoH 引导下载、格式与数量校验、冲突统计、SHA-256 记录及原子切换；运行时重载失败则回滚 last-known-good。
+- 本规则源是第三方社区维护列表，适合按网络策略分流，不是对域名物理归属或实际服务器所在地的证明。用户可在 LuCI 中调整可信来源 URL（目前受允许的来源主机范围约束）。
+
