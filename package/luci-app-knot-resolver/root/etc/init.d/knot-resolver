@@ -15,6 +15,7 @@ DNSTAP_LOG_DIR=/var/log/knot-resolver
 PASSWALL_GUARD=/usr/libexec/knot-resolver/passwall-guard
 RULE_UPDATER=/usr/libexec/knot-resolver/domain-rules-update
 DOH_PROXY=/usr/sbin/https-dns-proxy
+BOOTSTRAP_DOH=/usr/libexec/knot-resolver/bootstrap-doh-host
 UCI_CONFIG=knot-resolver
 
 configure_doh() {
@@ -23,22 +24,27 @@ configure_doh() {
 	config_get_bool enabled domestic enabled 1
 	[ "$enabled" -eq 1 ] || return 0
 	config_get primary_ip domestic primary_ip 223.5.5.5
-	config_get secondary_ip domestic secondary_ip 1.12.12.12
 	config_get primary_host domestic primary_host dns.alidns.com
 	config_get secondary_host domestic secondary_host doh.pub
 	config_get primary_url domestic primary_url https://dns.alidns.com/dns-query
 	config_get secondary_url domestic secondary_url https://doh.pub/dns-query
-	case "$primary_ip$secondary_ip" in *[!0-9.]* ) logger -t knot-resolver "invalid DoH bootstrap IP"; return 1 ;; esac
+	case "$primary_ip" in *[!0-9.]* ) logger -t knot-resolver "invalid primary DoH bootstrap IP"; return 1 ;; esac
 	case "$primary_host$secondary_host" in *[!A-Za-z0-9.-]* ) logger -t knot-resolver "invalid DoH hostname"; return 1 ;; esac
 	case "$primary_url" in "https://$primary_host/"*) ;; *) logger -t knot-resolver "primary DoH URL/hostname mismatch"; return 1 ;; esac
 	case "$secondary_url" in "https://$secondary_host/"*) ;; *) logger -t knot-resolver "secondary DoH URL/hostname mismatch"; return 1 ;; esac
 	[ -x "$DOH_PROXY" ] || { logger -t knot-resolver "https-dns-proxy executable missing"; return 1; }
 
-	# Pinned /etc/hosts entries bootstrap HTTPS hostnames without ordinary DNS.
-	awk '!/knot-resolver-doh/' /etc/hosts > /etc/hosts.knot.tmp
-	printf '%s %s # knot-resolver-doh\n%s %s # knot-resolver-doh\n' "$primary_ip" "$primary_host" "$secondary_ip" "$secondary_host" >> /etc/hosts.knot.tmp
+	# Pin AliDNS directly. Resolve DNSPod's hostname through AliDNS's HTTPS JSON
+	# API with TLS verification, then pin the returned IP while preserving doh.pub SNI.
+	secondary_ip=""
+	[ -x "$BOOTSTRAP_DOH" ] && secondary_ip="$("$BOOTSTRAP_DOH" "$secondary_host" 2>/dev/null || true)"
+	awk -v p="$primary_host" -v s="$secondary_host" '!/knot-resolver-doh/ && $2 != p && $2 != s' /etc/hosts > /etc/hosts.knot.tmp
+	printf '%s %s # knot-resolver-doh\n' "$primary_ip" "$primary_host" >> /etc/hosts.knot.tmp
+	case "$secondary_ip" in *[!0-9.]*|'') secondary_ip="" ;; esac
+	[ -n "$secondary_ip" ] && printf '%s %s # knot-resolver-doh\n' "$secondary_ip" "$secondary_host" >> /etc/hosts.knot.tmp
 	mv -f /etc/hosts.knot.tmp /etc/hosts
 
+	rm -f /var/run/knot-resolver/doh-secondary.ready
 	procd_open_instance domestic_doh_primary
 	procd_set_param command "$DOH_PROXY" -r "$primary_url" -a 127.0.0.1 -p 5053 -b 127.0.0.1 -C /etc/ssl/certs/ca-certificates.crt
 	procd_set_param user kresd
@@ -46,12 +52,17 @@ configure_doh() {
 	procd_set_param respawn 3600 5 5
 	procd_close_instance
 
-	procd_open_instance domestic_doh_secondary
-	procd_set_param command "$DOH_PROXY" -r "$secondary_url" -a 127.0.0.1 -p 5054 -b 127.0.0.1 -C /etc/ssl/certs/ca-certificates.crt
-	procd_set_param user kresd
-	procd_set_param group kresd
-	procd_set_param respawn 3600 5 5
-	procd_close_instance
+	if [ -n "$secondary_ip" ]; then
+		procd_open_instance domestic_doh_secondary
+		procd_set_param command "$DOH_PROXY" -r "$secondary_url" -a 127.0.0.1 -p 5054 -b 127.0.0.1 -C /etc/ssl/certs/ca-certificates.crt
+		procd_set_param user kresd
+		procd_set_param group kresd
+		procd_set_param respawn 3600 5 5
+		procd_close_instance
+		touch /var/run/knot-resolver/doh-secondary.ready
+	else
+		logger -t knot-resolver "DNSPod DoH bootstrap unavailable; AliDNS remains the only domestic encrypted upstream"
+	fi
 }
 
 start_service() {
