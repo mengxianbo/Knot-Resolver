@@ -4,7 +4,7 @@ LUCI_TITLE:=Knot Resolver 中文管理界面
 LUCI_DEPENDS:=+luci-base +knot-resolver +dnstap +nftables +rpcd +knot-dig +luasocket +https-dns-proxy +curl +ca-bundle +socat
 LUCI_PKGARCH:=all
 PKG_VERSION:=0.1.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 define Package/luci-app-knot-resolver/postinst
 #!/bin/sh
