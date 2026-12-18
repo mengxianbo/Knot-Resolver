@@ -144,13 +144,13 @@ probe_passwall_path() {
 	# A unique name forces a cache miss.  A final SOA proof (not merely a
 	# referral NS record) demonstrates that kresd reached the authoritative
 	# zone through the guarded PassWall egress.  Verify UDP and TCP separately.
-	probe_name="knot-resolver-probe-$(date +%s)-$.iana.org."
+	probe_name="knot-resolver-probe-$(date +%s)-$$.iana.org."
 	output="$(probe_as_kresd "kdig -4 @127.0.0.1 -p 5703 $probe_name A +time=8 +retry=0 +noall +comments +authority")" || return 1
 	printf '%s\n' "$output" | grep -Eq 'status: (NOERROR|NXDOMAIN)' || return 1
 	printf '%s\n' "$output" | grep -q 'AUTHORITY SECTION' || return 1
 	printf '%s\n' "$output" | grep -Eq 'iana\.org\..*SOA' || return 1
 
-	probe_name="knot-resolver-tcp-probe-$(date +%s)-$.iana.org."
+	probe_name="knot-resolver-tcp-probe-$(date +%s)-$$.iana.org."
 	output="$(probe_as_kresd "kdig -4 +tcp @127.0.0.1 -p 5703 $probe_name A +time=8 +retry=0 +noall +comments +authority")" || return 1
 	printf '%s\n' "$output" | grep -Eq 'status: (NOERROR|NXDOMAIN)' || return 1
 	printf '%s\n' "$output" | grep -q 'AUTHORITY SECTION' || return 1
@@ -194,11 +194,28 @@ cycle() {
 		return 0
 	fi
 
-	# Re-read the selected node after the probes to detect a concurrent switch.
+	# Re-read all routing inputs after probes. Any change invalidates the probe.
+	PROBED_CONFIGURED="$CONFIGURED"
+	PROBED_ACTIVE="$ACTIVE"
+	PROBED_MARK="$MARK"
+	PROBED_REDIR_PORT="$REDIR_PORT"
+	PROBED_TCP_WAY="$TCP_WAY"
+	PROBED_TCP_MODE="$TCP_MODE"
+	PROBED_UDP_MODE="$UDP_MODE"
 	read_passwall_values
-	if [ "$ENABLED" != "1" ] || [ -z "$CONFIGURED" ] || [ "$ACTIVE" != "$CONFIGURED" ]; then
+	read_passwall_mark || MARK=""
+	if [ "$ENABLED" != "1" ] ||
+		[ -z "$CONFIGURED" ] ||
+		[ "$ACTIVE" != "$CONFIGURED" ] ||
+		[ "$CONFIGURED" != "$PROBED_CONFIGURED" ] ||
+		[ "$ACTIVE" != "$PROBED_ACTIVE" ] ||
+		[ "$MARK" != "$PROBED_MARK" ] ||
+		[ "$REDIR_PORT" != "$PROBED_REDIR_PORT" ] ||
+		[ "$TCP_WAY" != "$PROBED_TCP_WAY" ] ||
+		[ "$TCP_MODE" != "$PROBED_TCP_MODE" ] ||
+		[ "$UDP_MODE" != "$PROBED_UDP_MODE" ]; then
 		block_all || return 1
-		write_state "blocked" "passwall_node_changed_during_probe" "$CONFIGURED" "$ACTIVE" "$MARK"
+		write_state "blocked" "passwall_routing_inputs_changed_during_probe" "$CONFIGURED" "$ACTIVE" "$MARK"
 		return 0
 	fi
 	write_state "ready" "passwall_marked_recursive_path_verified" "$CONFIGURED" "$ACTIVE" "$MARK"
